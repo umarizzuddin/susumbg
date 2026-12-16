@@ -225,22 +225,22 @@ function mulaiSync(){
     produk=snap.docs.map(d=>d.data());saveG("produk",produk);
     if(["dashboard","kasir","produk","stok"].includes(halaman))renderNanti();
   },e=>console.error("sync produk",e)));
-  unsubs.push(ref("transaksi").onSnapshot(snap=>{
-    transaksi=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));save("trx",transaksi);
+  unsubs.push(ref("transaksi").where("waktu",">=",batasSync()).onSnapshot(snap=>{
+    transaksi=snap.docs.map(d=>d.data()).concat(arsipTrx).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));save("trx",transaksi);
     if(["dashboard","laporan"].includes(halaman))renderNanti();
   },e=>console.error("sync transaksi",e)));
   unsubs.push(ref("pengeluaran").onSnapshot(snap=>{
     pengeluaran=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));save("pengeluaran",pengeluaran);
     if(["keluar","laporan"].includes(halaman))renderNanti();
   },e=>console.error("sync pengeluaran",e)));
-  unsubs.push(ref("absen").onSnapshot(snap=>{
+  unsubs.push(ref("absen").where("waktu",">=",batasSync()).onSnapshot(snap=>{
     absen=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));simpanAbsen();
     if(halaman==="absen")renderNanti();
   },e=>console.error("sync absen",e)));
-  unsubs.push(ref("alert").orderBy("waktu","desc").limit(80).onSnapshot(snap=>{
+  unsubs.push(ref("alert").orderBy("waktu","desc").limit(30).onSnapshot(snap=>{
     alertList=snap.docs.map(d=>d.data());if(halaman==="laporan")renderNanti();
   },e=>console.error("sync alert",e)));
-  unsubs.push(ref("log").orderBy("waktu","desc").limit(200).onSnapshot(snap=>{
+  unsubs.push(ref("log").orderBy("waktu","desc").limit(50).onSnapshot(snap=>{
     logList=snap.docs.map(d=>d.data());if(halaman==="laporan")renderNanti();
   },e=>console.error("sync log",e)));
   unsubs.push(db.collection("config").doc("app").onSnapshot(doc=>{
@@ -498,7 +498,7 @@ function terapkanCabang(kode){
   /* muat ulang data lokal milik cabang baru */
   transaksi=load("trx",[]);
   pengeluaran=load("pengeluaran",[]);
-  absen=load("absen",[]);alertList=[];logList=[];
+  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;
   keranjang=[];diskonNom=0;diskonPersen=0;pajak=0;catatan="";
   gambarLabelCabang();
   halaman="dashboard";render();
@@ -1135,6 +1135,7 @@ function hapusKeluar(id){pakaiPinOwner(()=>{
 function viewLaporan(){
   const now=new Date();
   const rentang=rentangLaporan();
+  if(rentang.start.toISOString()<batasSync())setTimeout(()=>muatArsip(rentang.start),0);
   const f=trxSah().filter(t=>dalamRentang(t.waktu,rentang));
   const pemasukan=f.reduce((s,t)=>s+t.total,0);
   const laba=f.reduce((s,t)=>s+t.laba,0);
@@ -1428,7 +1429,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.1";
+const APP_VERSI="2.2";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1800,6 +1801,27 @@ async function cekUpdate(){
   }catch(e){}
 }
 setInterval(cekUpdate,5*60000);setTimeout(cekUpdate,20000);
+/* ---------- Hemat kuota Firestore ----------
+   Paket gratis cuma 50rb baca/hari. Dulu tiap HP buka app = baca SEMUA riwayat.
+   Sekarang cuma 40 hari terakhir yang disinkron; data lebih lama diambil sekali
+   saat owner buka Laporan rentang lama. */
+const JENDELA_HARI=40;
+let arsipTrx=[],arsipDari=null,lagiArsip=false;
+function batasSync(){const d=new Date();d.setDate(d.getDate()-JENDELA_HARI);d.setHours(0,0,0,0);return d.toISOString();}
+async function muatArsip(start){
+  if(!db||lagiArsip)return;
+  const b=batasSync(),s=start.toISOString();
+  if(s>=b||(arsipDari&&arsipDari<=s))return;
+  const sampai=arsipDari||b;lagiArsip=true;
+  try{
+    const snap=await ref("transaksi").where("waktu",">=",s).where("waktu","<",sampai).get();
+    arsipTrx=arsipTrx.concat(snap.docs.map(d=>d.data()));arsipDari=s;
+    const baru=transaksi.filter(t=>t.waktu>=b);
+    transaksi=baru.concat(arsipTrx).sort((a,c)=>new Date(c.waktu)-new Date(a.waktu));
+    renderNanti();
+  }catch(e){console.error("arsip",e);}
+  lagiArsip=false;
+}
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}

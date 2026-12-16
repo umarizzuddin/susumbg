@@ -1,5 +1,5 @@
 /******************************************************************
- * SUSU RAKYAT – PENJAGA SEMUA CABANG & RELAY WA (Google Apps Script) v2.1
+ * SUSU RAKYAT – PENJAGA SEMUA CABANG & RELAY WA (Google Apps Script) v2.2 (hemat kuota)
  *
  * Tiap 5 menit ngecek SEMUA cabang (cabang baru otomatis ikut):
  *  - belum absen opening lewat jam buka + toleransi
@@ -20,7 +20,7 @@ const PROJECT_ID   = "susu-rakyat-pos";
 const API_KEY      = "AIzaSyBfmC_tOIcLryvV4buBVNbTg2oGb6ZwWtA";
 const FONNTE_TOKEN = "ISI_TOKEN_FONNTE";
 const TZ = "Asia/Jakarta";
-const VERSI_APP = "2.1";
+const VERSI_APP = "2.2";
 // ===================================================
 
 const BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents";
@@ -107,17 +107,21 @@ function cekSemua() {
       // Transaksi
       const buka = op.length && !cl.length && m < ij.tutup;
       if (buka && (Number(anti.sepi) > 0 || Number(anti.onlineSepi) > 0)) {
-        const trx = query(cb, "transaksi", ["waktu", "batal", "metode"], awal.toISOString()).filter(dlmHari).filter(t => !t.batal);
         const tOpen = new Date(op[0].waktu).getTime();
         if (Number(anti.sepi) > 0) {
+          const trx = query(cb, "transaksi", ["waktu", "batal"], awal.toISOString(), 5).filter(dlmHari).filter(t => !t.batal);
           const akhirTrx = Math.max(tOpen, ...trx.map(t => new Date(t.waktu).getTime()));
           const diam = (now - akhirTrx) / 60000;
           if (diam >= Number(anti.sepi))
             kirim("sepi-" + hb + "-" + Math.floor(akhirTrx / (Number(anti.sepi) * 60000)), "sepi",
               "⚠️ " + Math.round(diam) + " MENIT TANPA TRANSAKSI\nTransaksi terakhir " + jam(akhirTrx) + ". Cek CCTV: outlet memang sepi, atau ada penjualan yang ga diinput?");
         }
-        if (Number(anti.onlineSepi) > 0 && biasaAdaOnline(cb)) {
-          const akhirOn = Math.max(tOpen, ...trx.filter(t => ONLINE.includes(t.metode)).map(t => new Date(t.waktu).getTime()));
+        const cache = CacheService.getScriptCache(), kOn = "cekOnline-" + cb;
+        if (Number(anti.onlineSepi) > 0 && !cache.get(kOn) && biasaAdaOnline(cb)) {
+          cache.put(kOn, "1", 3600);   // order online cukup dicek tiap 1 jam
+          const t40 = query(cb, "transaksi", ["waktu", "batal", "metode"], awal.toISOString(), 40).filter(dlmHari).filter(t => !t.batal);
+          const on = t40.filter(t => ONLINE.includes(t.metode)).map(t => new Date(t.waktu).getTime());
+          const akhirOn = on.length ? Math.max(tOpen, ...on) : (t40.length >= 40 ? Math.max(tOpen, Math.min(...t40.map(t => new Date(t.waktu).getTime()))) : tOpen);
           const diamOn = (now - akhirOn) / 60000;
           if (diamOn >= Number(anti.onlineSepi))
             kirim("online-" + hb + "-" + Math.floor(akhirOn / (Number(anti.onlineSepi) * 60000)), "online",
@@ -207,7 +211,7 @@ function bendera(a) { return (a.flag || []).length ? " (" + a.flag.join(", ") + 
 function biasaAdaOnline(cb) {
   const cache = CacheService.getScriptCache(), k = "online-" + cb, c = cache.get(k);
   if (c != null) return c === "1";
-  const t = query(cb, "transaksi", ["metode"], new Date(Date.now() - 14 * 86400000).toISOString());
+  const t = query(cb, "transaksi", ["metode"], new Date(Date.now() - 14 * 86400000).toISOString(), 150);
   const ada = t.some(x => ONLINE.includes(x.metode));
   cache.put(k, ada ? "1" : "0", 21600);
   return ada;
@@ -248,12 +252,13 @@ function bacaConfig() {
   return objek(JSON.parse(r.getContentText()).fields);
 }
 
-function query(cb, koleksi, kolom, sejakISO) {
+function query(cb, koleksi, kolom, sejakISO, terbaru) {
   const body = { structuredQuery: {
     from: [{ collectionId: koleksi }],
     select: { fields: kolom.map(f => ({ fieldPath: f })) },
     where: { fieldFilter: { field: { fieldPath: "waktu" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: sejakISO } } }
   } };
+  if (terbaru) { body.structuredQuery.orderBy = [{ field: { fieldPath: "waktu" }, direction: "DESCENDING" }]; body.structuredQuery.limit = terbaru; }
   const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + ":runQuery?key=" + API_KEY,
     { method: "post", contentType: "application/json", payload: JSON.stringify(body), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error("Query " + koleksi + " gagal: " + r.getContentText());
