@@ -127,7 +127,7 @@ const TOPPING_AWAL=[
   {nama:"Oreo Crumble",       harga:1000, modal:450},
   {nama:"Greentea Crumble",   harga:1000, modal:450}
 ];
-const METODE=["Cash","QRIS","Transfer Bank","GoFood","ShopeeFood","Gratis"];
+const METODE=["Cash","QRIS","Transfer Bank","GoFood","GrabFood","ShopeeFood","Gratis"];
 /* channel yang dihitung GRATIS (ga bayar, tapi tetap tercatat) */
 const METODE_GRATIS=["Gratis"];
 /* channel lama yg tidak ditampilkan di bagan sumber (data lama tetap aman) */
@@ -802,7 +802,7 @@ function bayar(){
   const labaItem=keranjang.reduce((s,x)=>s+(x.harga-x.modal)*x.qty,0);
   const laba=gratis?0:labaItem-h.pot-(Number(diskonNom)||0);
   const trx={id:"TRX"+Date.now().toString().slice(-7),waktu:new Date().toISOString(),
-    items:keranjang.map(x=>({...x})),catatan,subtotal:h.sub,diskonNom:Number(diskonNom)||0,diskonPersen:Number(diskonPersen)||0,pajak:h.pjk,total:gratis?0:h.total,laba,metode,gratis,nilaiGratis:gratis?h.total:0,kasir:namaKasir()};
+    items:keranjang.map(x=>({...x})),catatan,subtotal:h.sub,diskonNom:Number(diskonNom)||0,diskonPersen:Number(diskonPersen)||0,pajak:h.pjk,total:gratis?0:h.total,laba,metode,gratis,nilaiGratis:gratis?h.total:0,kasir:namaKasir(),versi:APP_VERSI};
   transaksi.unshift(trx);
   try{dbSet("transaksi",trx.id,trx);}catch(e){console.error(e);}
   try{simpanTrx();}catch(e){console.error(e);}
@@ -1373,14 +1373,14 @@ function jepretAbsen(){
   }
   let shift=null;
   if(!shiftHariIni(absenTipe)){shift=bacaShift(absenTipe);if(shift===false)return;}
-  const now=new Date(),j=jadwalCB(),a=cfgAnti(),m=menitSekarang(now);
+  const now=new Date(),j=jadwalCB(),a=cfgAnti(),m=menitBisnis(now,j),ij=infoJadwal(j);
   const flag=[],kirim=[];
   if(j.pantau){
-    if(absenTipe==="opening"){const tl=m-menitDari(j.buka);
+    if(absenTipe==="opening"){const tl=m-ij.buka;
       if(tl>Number(a.telat)){flag.push("Telat "+tl+" mnt");kirim.push(["telat","\u23F0 OPENING TELAT "+tl+" MENIT\n"+nama+" absen opening jam "+jamStr(now)+" (jadwal "+j.buka+")"]);}}
-    else{const awal=menitDari(j.tutup)-m;
+    else{const awal=ij.tutup-m;
       if(awal>Number(a.telat)){flag.push("Pulang awal "+awal+" mnt");kirim.push(["closing","\u{1F3C3} CLOSING LEBIH AWAL "+awal+" MENIT\n"+nama+" closing jam "+jamStr(now)+" (jadwal tutup "+j.tutup+")"]);}
-      else if(-awal>60){flag.push("Closing telat "+(-awal)+" mnt");kirim.push(["closing","\u23F0 CLOSING TELAT "+(-awal)+" MENIT\n"+nama+" baru closing jam "+jamStr(now)+" (jadwal tutup "+j.tutup+")"]);}}
+      else if(-awal>Number(a.telatTutup)){flag.push("Closing telat "+(-awal)+" mnt");kirim.push(["closing","\u23F0 CLOSING TELAT "+(-awal)+" MENIT\n"+nama+" baru closing jam "+jamStr(now)+" (jadwal tutup "+j.tutup+")"]);}}
   }
   const lokO=a.lokasi[CB];let jarak=null;
   if(lokO&&lokO.lat!=null){
@@ -1390,7 +1390,7 @@ function jepretAbsen(){
         kirim.push(["lokasi","\u{1F4CD} ABSEN DI LUAR OUTLET\n"+nama+" ("+absenTipe+") jam "+jamStr(now)+" berjarak \u00B1"+jarak+" m dari outlet.\nhttps://maps.google.com/?q="+absenLok.lat+","+absenLok.lng]);}}
   }
   const entry={id:"ABS"+Date.now().toString().slice(-8),nama,tipe:absenTipe,
-    waktu:now.toISOString(),foto,cabang:CB,namaCabang:CABANG[CB].nama,lokasi:absenLok,jarak,flag};
+    waktu:now.toISOString(),foto,cabang:CB,namaCabang:CABANG[CB].nama,lokasi:absenLok,jarak,flag,versi:APP_VERSI,hariKerja:hariBisnis(now,j)};
   let hasil=null;
   if(shift)entry.shift=shift;
   if(absenTipe==="closing"&&shift){
@@ -1404,7 +1404,7 @@ function jepretAbsen(){
   matikanKamera();tutupModal();bunyi();
   absenTgl="";render();
   kirim.forEach(([jn,t])=>alertOwner(jn,t));
-  if(hasil)alertOwner("closing",teksClosing(hasil,nama,now));
+  if(hasil)alertOwner("closing",teksClosing(hasil,nama,now),"closing-"+hariBisnis(now,j));
   alert("\u2705 Absen "+(absenTipe==="opening"?"opening":"closing")+" tersimpan untuk "+nama+(hasil?"\nLaporan closing sudah dikirim ke owner.":""));
 }
 function lihatFotoAbsen(id){
@@ -1428,9 +1428,17 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const ANTI_DEFAULT={wa:"",apikey:"",relay:"",telat:15,sepi:90,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,radius:150,ml:{},lokasi:{}};
+const APP_VERSI="2.1";
+const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
+const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
-function jadwalCB(kd){return {buka:"08:00",tutup:"22:00",pantau:false,...((KONFIG.jadwal||{})[kd||CB]||{})};}
+/* Jadwal per cabang. Cabang yang belum diatur (termasuk cabang baru) ikut jadwal Default & otomatis dipantau. */
+function jadwalCB(kd){const all=KONFIG.jadwal||{};return {buka:"08:00",tutup:"22:00",pantau:true,...(all._default||{}),...(all[kd||CB]||{})};}
+/* Jam tutup boleh lewat tengah malam (mis. buka 11:00 tutup 01:00).
+   "Hari kerja" dimulai 3 jam sebelum jam buka: transaksi/absen jam 00:30 ikut hari kerja kemarin. */
+function infoJadwal(j){const b=menitDari(j.buka);let t=menitDari(j.tutup);if(t<=b)t+=1440;return {buka:b,tutup:t,mulai:b-180};}
+function menitBisnis(d,j){d=new Date(d);const ij=infoJadwal(j||jadwalCB());const m=d.getHours()*60+d.getMinutes();return m<ij.mulai?m+1440:m;}
+function hariBisnis(d,j){d=new Date(d);const ij=infoJadwal(j||jadwalCB());const m=d.getHours()*60+d.getMinutes();const x=new Date(d);if(m<ij.mulai)x.setDate(x.getDate()-1);return tglStr(x);}
 let alertList=[],logList=[];
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const idU=n=>String(n).replace(/[^a-zA-Z0-9]/g,"_");
@@ -1480,22 +1488,23 @@ function logAksi(jenis,detail,extra){
 }
 function pakaiPinOwner(f){if(pinOwnerCabang())mintaPin(f);else f();}
 
-/* ---------- Penjaga jadwal (jalan tiap menit selama app kebuka) ---------- */
+/* ---------- Penjaga jadwal (jalan tiap menit selama app kebuka) ----------
+   Kunci alert sama persis dengan Apps Script, jadi ga ada WA dobel. */
 async function cekJadwal(){
   try{
     if(!db||!navigator.onLine||!waAktif())return;
     const j=jadwalCB();if(!j.pantau)return;
-    const a=cfgAnti(),now=new Date(),tg=tglKey(now),m=menitSekarang(now);
-    const hari=absen.filter(x=>tglStr(new Date(x.waktu))===tg);
+    const a=cfgAnti(),now=new Date(),tg=hariBisnis(now,j),m=menitBisnis(now,j),ij=infoJadwal(j);
+    const hari=absen.filter(x=>hariBisnis(x.waktu,j)===tg);
     const op=hari.filter(x=>x.tipe==="opening").sort((x,y)=>new Date(x.waktu)-new Date(y.waktu));
     const cl=hari.filter(x=>x.tipe==="closing");
-    const buka=menitDari(j.buka),tutup=menitDari(j.tutup);
+    const buka=ij.buka,tutup=ij.tutup;
     if(!op.length&&m>buka+Number(a.telat)&&m<tutup)
       alertOwner("absen","⛔ BELUM ADA ABSEN OPENING\nJadwal buka "+j.buka+", sekarang "+jamStr(now)+". Outlet kemungkinan belum buka / karyawan ga absen.","noopen-"+tg);
-    if(op.length&&!cl.length&&m>tutup+60)
-      alertOwner("absen","⛔ BELUM ABSEN CLOSING\nJadwal tutup "+j.tutup+", sekarang "+jamStr(now)+". Kas & stok belum dilaporkan.","noclose-"+tg);
+    if(op.length&&!cl.length&&m>tutup+Number(a.telatTutup))
+      alertOwner("absen","⛔ BELUM ABSEN CLOSING\nJadwal tutup "+j.tutup+", sekarang "+jamStr(now)+". Kas, sisa cup & stok belum dilaporkan.","noclose-"+tg);
     if(op.length&&!cl.length&&m<tutup&&Number(a.sepi)>0){
-      const tHari=transaksi.filter(t=>!t.batal&&tglStr(new Date(t.waktu))===tg);
+      const tHari=transaksi.filter(t=>!t.batal&&hariBisnis(t.waktu,j)===tg);
       const akhir=Math.max(new Date(op[0].waktu).getTime(),...tHari.map(t=>new Date(t.waktu).getTime()));
       const diam=(now.getTime()-akhir)/60000;
       if(diam>=Number(a.sepi))
@@ -1538,7 +1547,7 @@ function batalkanTrx(id){
 }
 
 /* ---------- Tutup kas / shift (blind count) ---------- */
-function shiftHariIni(tipe){const tg=tglKey();return absen.filter(x=>x.tipe===tipe&&x.shift&&tglStr(new Date(x.waktu))===tg).sort((a,b)=>new Date(a.waktu)-new Date(b.waktu))[0];}
+function shiftHariIni(tipe){const tg=hariBisnis(new Date());return absen.filter(x=>x.tipe===tipe&&x.shift&&hariBisnis(x.waktu)===tg).sort((a,b)=>new Date(a.waktu)-new Date(b.waktu))[0];}
 function pakaiSusu(){const ml=cfgAnti().ml;return UKURAN.some(u=>Number(ml[u.nama])>0);}
 function formShift(tipe){
   const sudah=shiftHariIni(tipe);
@@ -1585,8 +1594,9 @@ function hitungShift(opE,sh,wClose){
   const perMet={};s.forEach(t=>perMet[t.metode]=(perMet[t.metode]||0)+t.total);
   const omzet=s.reduce((x,t)=>x+t.total,0);
   const cashJual=perMet.Cash||0;
-  const tg=tglStr(wClose);
-  const kelCash=pengeluaran.filter(e=>e.metode==="Cash"&&tglStr(new Date(e.waktu))===tg).reduce((x,e)=>x+e.total,0);
+  const tg=hariBisnis(wClose);
+  const kelHari=pengeluaran.filter(e=>tglStr(new Date(e.waktu))===tg);
+  const kelCash=kelHari.filter(e=>e.metode==="Cash").reduce((x,e)=>x+e.total,0);
   const os=(opE&&opE.shift)||{};
   const kasAwal=Number(os.kasAwal)||0;
   const kasHarus=kasAwal+cashJual-kelCash;
@@ -1613,8 +1623,11 @@ function hitungShift(opE,sh,wClose){
     const tol=Math.max(0.3,pakai*Number(a.tolSusu)/100);
     if(opE&&sel<-tol)flags.push("Susu KURANG "+Math.abs(sel).toFixed(2)+" L dari seharusnya");
   }
-  const lalu=new Date(wClose);lalu.setDate(lalu.getDate()-7);const tgL=tglStr(lalu);
-  const sL=transaksi.filter(t=>!t.batal&&tglStr(new Date(t.waktu))===tgL);
+  const wajib=String(a.keluarWajib||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  const belum=wajib.filter(w=>!kelHari.some(e=>String(e.detail||"").toLowerCase().includes(w)));
+  if(belum.length)flags.push("Pengeluaran rutin BELUM dicatat hari ini: "+belum.join(", "));
+  const lalu=new Date(wClose);lalu.setDate(lalu.getDate()-7);const tgL=hariBisnis(lalu);
+  const sL=transaksi.filter(t=>!t.batal&&hariBisnis(t.waktu)===tgL);
   const omzetL=sL.reduce((x,t)=>x+t.total,0);
   const cashL=sL.filter(t=>t.metode==="Cash").reduce((x,t)=>x+t.total,0);
   const shareNow=omzet?cashJual/omzet:0,shareL=omzetL?cashL/omzetL:0;
@@ -1622,7 +1635,7 @@ function hitungShift(opE,sh,wClose){
   if(omzetL>0&&omzet>0&&shareNow-shareL>0.2)flags.push("Porsi bayar TUNAI naik ("+Math.round(shareNow*100)+"% vs minggu lalu "+Math.round(shareL*100)+"%)");
   const nDiskon=s.filter(t=>t.diskonNom||t.diskonPersen).length,nGratis=s.filter(t=>t.gratis).length;
   if(nBatal>=3)flags.push(nBatal+" transaksi dibatalkan dalam shift ini");
-  return {mulai:mulai.toISOString(),omzet,nTrx:s.length,perMet,cashJual,kelCash,kasAwal,kasHarus,kasFisik:sh.kasFisik,selisihKas,cup,susu,omzetL,nDiskon,nGratis,nBatal,flags};
+  return {mulai:mulai.toISOString(),omzet,nTrx:s.length,perMet,cashJual,kelCash,kelTotal:kelHari.reduce((x,e)=>x+e.total,0),nKeluar:kelHari.length,kasAwal,kasHarus,kasFisik:sh.kasFisik,selisihKas,cup,susu,omzetL,nDiskon,nGratis,nBatal,flags};
 }
 function teksClosing(h,nama,waktu){
   const w=new Date(waktu||Date.now());
@@ -1637,6 +1650,7 @@ function teksClosing(h,nama,waktu){
   L.push("","\u{1F964} *Cup*");
   Object.entries(h.cup).forEach(([u,c])=>L.push("  "+u+": awal "+c.awal+" + masuk "+c.masuk+" − terjual "+c.pakai+" = harus "+c.harus+" | sisa "+c.sisa+" ("+sg(c.selisih)+")"));
   if(h.susu)L.push("","\u{1F95B} *Susu (L)*","  awal "+h.susu.awal+" + masuk "+h.susu.masuk+" − pakai "+h.susu.pakai+" = harus "+h.susu.harus+" | sisa "+h.susu.sisa+" ("+sg(h.susu.selisih)+")");
+  if(h.nKeluar!=null)L.push("","\u{1F4B8} Pengeluaran hari ini: "+rp(h.kelTotal||0)+" ("+h.nKeluar+" catatan)");
   if(h.nDiskon||h.nGratis||h.nBatal)L.push("","Diskon "+h.nDiskon+"x · Gratis "+h.nGratis+"x · Batal "+h.nBatal+"x");
   if(h.omzetL)L.push("Minggu lalu (hari sama): "+rp(h.omzetL));
   L.push("",h.flags.length?"⚠️ *PERLU DICEK:*\n"+h.flags.map(f=>"• "+f).join("\n"):"✅ Semua cocok, aman.");
@@ -1704,24 +1718,27 @@ function htmlAnti(){
   return `<div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
     <b style="font-size:14px">\u{1F6A8} Alert WA Owner (anti-curang)</b>
     <div style="font-size:12px;color:#64748b;margin:4px 0 8px">Notif otomatis ke WA kalau ada transaksi dibatalkan, diskon/gratis, pengeluaran besar, selisih kas/cup/susu, absen telat/ga absen/di luar outlet, outlet lama tanpa transaksi.</div>
-    <input type="tel" id="anWa" value="${esc(a.wa)}" placeholder="No. WA owner, mis. 0812xxxx">
-    <input id="anKey" value="${esc(a.apikey)}" placeholder="API key CallMeBot" style="margin-top:8px">
-    <input id="anRelay" value="${esc(a.relay)}" placeholder="(Opsional) URL relay Apps Script" style="margin-top:8px">
+    <label style="margin:0 0 6px"><span>URL relay Apps Script (Fonnte)</span><input id="anRelay" value="${esc(a.relay)}" placeholder="https://script.google.com/macros/s/.../exec"></label>
+    <label style="margin:0 0 6px"><span>ID grup WA manajemen (dari Apps Script → lihatGrup)</span><input id="anGrup" value="${esc(a.grup)}" placeholder="mis. 120363xxxxxxxx@g.us"></label>
+    <label style="margin:0 0 6px"><span>No. WA owner (opsional, ikut dikirimi juga)</span><input type="tel" id="anWa" value="${esc(a.wa)}" placeholder="0812xxxx"></label>
+    <input id="anKey" value="${esc(a.apikey)}" placeholder="(Tidak dipakai kalau pakai relay) API key CallMeBot">
     <button class="btn" style="margin-top:8px;width:100%;background:#dcfce7;color:#166534" onclick="tesWA()">\u{1F4E4} Simpan & tes kirim WA</button>
     <b style="font-size:13px;display:block;margin:12px 0 4px">⏰ Jadwal outlet</b>
-    <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">Centang "Pantau" hanya untuk cabang yang sudah beroperasi.</div>
-    ${Object.entries(CABANG).map(([kd,c])=>{const j=jadwalCB(kd);return `<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid #f8fafc">
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">Jam tutup boleh lewat tengah malam (mis. 01:00). Baris <b>Default</b> dipakai cabang yang belum diatur & cabang baru (otomatis dipantau). Hilangkan centang Pantau kalau cabang lagi libur/tutup.</div>
+    ${[["_default",{nama:"Default (cabang baru)"}],...Object.entries(CABANG)].map(([kd,c])=>{const j=kd==="_default"?{buka:"08:00",tutup:"22:00",pantau:true,...((KONFIG.jadwal||{})._default||{})}:jadwalCB(kd);return `<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid #f8fafc">
       <span style="flex:1.3;font-size:12px">${esc(c.nama)}</span>
       <input type="time" id="jbBuka_${kd}" value="${j.buka}" style="flex:1;width:0;padding:6px 4px;font-size:12px">
       <input type="time" id="jbTutup_${kd}" value="${j.tutup}" style="flex:1;width:0;padding:6px 4px;font-size:12px">
       <label style="margin:0;display:flex;align-items:center;gap:3px;font-size:11px"><input type="checkbox" id="jbPantau_${kd}" ${j.pantau?"checked":""} style="width:auto">Pantau</label></div>`;}).join("")}
     <b style="font-size:13px;display:block;margin:12px 0 6px">\u{1F4CF} Batas toleransi</b>
     <div class="row2">
-      ${num("anTelat",a.telat,"Telat absen (menit)")}${num("anSepi",a.sepi,"Tanpa transaksi (menit)")}
+      ${num("anTelat",a.telat,"Telat opening (menit)")}${num("anTelatTutup",a.telatTutup,"Belum closing setelah tutup (menit)")}
+      ${num("anSepi",a.sepi,"Tanpa transaksi (menit)")}${num("anOnline",a.onlineSepi,"Tanpa order online (menit, 0=mati)")}
       ${num("anTolKas",a.tolKas,"Selisih kas (Rp)")}${num("anTolCup",a.tolCup,"Selisih cup (pcs)")}
       ${num("anTolSusu",a.tolSusu,"Selisih susu (%)")}${num("anMaxKel",a.maxKeluar,"Pengeluaran besar (Rp)")}
       ${num("anRadius",a.radius,"Radius absen (meter)")}
     </div>
+    <label style="margin:0 0 6px"><span>Pengeluaran rutin wajib dicatat tiap hari (pisah koma)</span><input id="anKelWajib" value="${esc(a.keluarWajib)}" placeholder="mis. es, gas"></label>
     <b style="font-size:13px;display:block;margin:8px 0 6px">\u{1F95B} Takaran susu per cup (ml)</b>
     <div class="row2">${UKURAN.map(u=>num("anMl_"+idU(u.nama),Number(a.ml[u.nama])||"",esc(u.nama)+" (ml)")).join("")}</div>
     <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">Kosongkan kalau belum mau ngitung susu (cup & kas tetap dicek).</div>
@@ -1749,11 +1766,14 @@ function simpanAnti(diam){
     if(p.length!==2||p.some(isNaN)){alert("Format lokasi "+CABANG[kd].nama+" salah. Contoh: -6.2851,107.1702");return false;}
     lokasi[kd]={lat:p[0],lng:p[1]};}
   const jadwal={...(KONFIG.jadwal||{})};
-  for(const kd of Object.keys(CABANG))jadwal[kd]={buka:g("jbBuka_"+kd)||"08:00",tutup:g("jbTutup_"+kd)||"22:00",pantau:!!(document.getElementById("jbPantau_"+kd)||{}).checked};
+  for(const kd of ["_default",...Object.keys(CABANG)])jadwal[kd]={buka:g("jbBuka_"+kd)||"08:00",tutup:g("jbTutup_"+kd)||"22:00",pantau:!!(document.getElementById("jbPantau_"+kd)||{}).checked};
   const wa=nomorWA(g("anWa"));
   if(wa&&wa.length<9){alert("No. WA owner kurang lengkap");return false;}
-  KONFIG.anti={wa,apikey:String(g("anKey")||"").trim(),relay:String(g("anRelay")||"").trim(),
-    telat:n("anTelat",15),sepi:n("anSepi",90),tolKas:n("anTolKas",10000),tolCup:n("anTolCup",2),tolSusu:n("anTolSusu",5),
+  const grup=String(g("anGrup")||"").trim();
+  if(grup&&!/^[0-9-]+@g\.us$/.test(grup)){alert("ID grup harus berakhiran @g.us (lihat cara ambilnya di Apps Script → lihatGrup).");return false;}
+  KONFIG.anti={wa,grup,apikey:String(g("anKey")||"").trim(),relay:String(g("anRelay")||"").trim(),
+    telat:n("anTelat",5),telatTutup:n("anTelatTutup",30),sepi:n("anSepi",90),onlineSepi:n("anOnline",180),
+    keluarWajib:String(g("anKelWajib")||"").trim(),tolKas:n("anTolKas",10000),tolCup:n("anTolCup",2),tolSusu:n("anTolSusu",5),
     maxKeluar:n("anMaxKel",100000),radius:n("anRadius",150),ml,lokasi};
   KONFIG.jadwal=jadwal;simpanKonfig();
   if(!diam)alert("✅ Pengaturan alert tersimpan & aktif di semua HP.");
@@ -1761,11 +1781,25 @@ function simpanAnti(diam){
 }
 function tesWA(){
   if(simpanAnti(true)===false)return;
-  if(!waAktif()){alert("Isi No. WA + API key CallMeBot dulu (atau URL relay).");return;}
+  if(!waAktif()){alert("Isi URL relay Apps Script dulu.");return;}
   kirimWAOwner("✅ Tes notif berhasil. Alert anti-curang aktif.");
   alert("\u{1F4E4} Tes terkirim. Cek WA dalam 1–2 menit.\nKalau ga masuk: cek nomor & API key CallMeBot.");
 }
 
+/* ---------- Auto-update: HP yang masih nyimpen versi lama otomatis refresh ----------
+   Dicek tiap 5 menit. Refresh cuma kalau keranjang kosong & ga ada jendela yang kebuka,
+   jadi ga ganggu kasir yang lagi input. */
+async function cekUpdate(){
+  try{
+    if(!navigator.onLine||location.protocol==="file:")return;
+    const r=await fetch(location.pathname+"?cek="+Date.now(),{cache:"no-store"});if(!r.ok)return;
+    const t=await r.text();const v=(t.match(/const APP_VERSI="([^"]+)"/)||[])[1];
+    if(!v||v===APP_VERSI)return;
+    const tunggu=()=>{if(keranjang.length||document.getElementById("modalArea").innerHTML){setTimeout(tunggu,20000);return;}location.reload();};
+    tunggu();
+  }catch(e){}
+}
+setInterval(cekUpdate,5*60000);setTimeout(cekUpdate,20000);
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}

@@ -1,0 +1,32 @@
+rules_version = '2';
+// SUSU RAKYAT – Firestore rules
+// Inti perlindungannya:
+//  - log & alert: cuma bisa DITAMBAH, tidak bisa diedit / dihapus siapa pun dari HP
+//  - transaksi: tidak bisa dihapus, dan yang boleh diubah cuma tanda "batal"
+//    (jadi nominal/isi transaksi yang sudah tersimpan tidak bisa diakali)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Menu & pengaturan bersama
+    match /produk/{id} { allow read, write: if true; }
+    match /config/{id} { allow read, write: if true; }
+
+    // Data lama sebelum multi-cabang (cuma dibaca untuk migrasi)
+    match /transaksi/{id}   { allow read: if true; allow write: if false; }
+    match /pengeluaran/{id} { allow read: if true; allow write: if false; }
+
+    match /toko/{cb} { allow read: if true; }
+
+    match /toko/{cb}/transaksi/{id} {
+      allow read, create: if true;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+                      .hasOnly(['batal', 'alasanBatal', 'waktuBatal', 'olehBatal']);
+      allow delete: if false;
+    }
+    match /toko/{cb}/pengeluaran/{id} { allow read, write: if true; }
+    match /toko/{cb}/absen/{id}       { allow read, write: if true; }
+
+    match /toko/{cb}/log/{id}   { allow read, create: if true; }
+    match /toko/{cb}/alert/{id} { allow read, create: if true; }
+  }
+}
