@@ -8,7 +8,6 @@
  *  - laporan closing (cadangan kalau HP karyawan gagal kirim)
  *  - outlet buka tapi lama tanpa transaksi
  *  - lama tanpa orderan GoFood/GrabFood/ShopeeFood (tanda toko online tutup/mati)
- *  - HP karyawan masih pakai app versi lama
  * Tiap pagi jam 07.00 kirim REKAP HARIAN semua cabang.
  *
  * Tujuan kirim (grup & nomor), jadwal & toleransi diambil dari app
@@ -98,11 +97,6 @@ function cekSemua() {
       // Laporan closing (cadangan kalau HP gagal kirim)
       const ch = cl.find(c => c.hasil);
       if (ch) kirim("closing-" + hb, "closing", teksClosing(ch.hasil, ch.nama, ch.waktu));
-
-      // HP versi lama
-      const lama = abs.filter(a => a.versi !== VERSI_APP);
-      if (lama.length)
-        kirim("versilama-" + hb, "versi", "📱 HP KARYAWAN MASIH APP VERSI LAMA\nAbsen: " + lama.map(a => a.nama + " (" + a.tipe + ")").join(", ") + "\nMinta tutup app, buka lagi umarizzuddin.github.io/susumbg lalu tarik layar untuk refresh.");
 
       // Transaksi
       const buka = op.length && !cl.length && m < ij.tutup;

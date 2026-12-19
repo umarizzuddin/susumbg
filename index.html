@@ -1387,7 +1387,7 @@ function jepretAbsen(){
         kirim.push(["lokasi","\u{1F4CD} ABSEN DI LUAR OUTLET\n"+nama+" ("+absenTipe+") jam "+jamStr(now)+" berjarak \u00B1"+jarak+" m dari outlet.\nhttps://maps.google.com/?q="+absenLok.lat+","+absenLok.lng]);}}
   }
   const entry={id:"ABS"+Date.now().toString().slice(-8),nama,tipe:absenTipe,
-    waktu:now.toISOString(),foto,cabang:CB,namaCabang:CABANG[CB].nama,lokasi:absenLok,jarak,flag,versi:APP_VERSI,hariKerja:hariBisnis(now,j)};
+    waktu:now.toISOString(),foto,cabang:CB,namaCabang:CABANG[CB].nama,lokasi:absenLok,jarak,flag,versi:"2.3"/* tetap 2.3: penanda yang dicek Apps Script, jangan diubah */,hariKerja:hariBisnis(now,j)};
   let hasil=null;
   if(shift)entry.shift=shift;
   if(absenTipe==="closing"&&shift){
