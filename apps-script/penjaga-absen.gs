@@ -1,5 +1,5 @@
 /******************************************************************
- * SUSU RAKYAT – PENJAGA SEMUA CABANG & RELAY WA (Google Apps Script) v2.2 (hemat kuota)
+ * SUSU RAKYAT – PENJAGA SEMUA CABANG & RELAY WA (Google Apps Script) v2.3 (hemat kuota)
  *
  * Tiap 5 menit ngecek SEMUA cabang (cabang baru otomatis ikut):
  *  - belum absen opening lewat jam buka + toleransi
@@ -20,7 +20,7 @@ const PROJECT_ID   = "susu-rakyat-pos";
 const API_KEY      = "AIzaSyBfmC_tOIcLryvV4buBVNbTg2oGb6ZwWtA";
 const FONNTE_TOKEN = "ISI_TOKEN_FONNTE";
 const TZ = "Asia/Jakarta";
-const VERSI_APP = "2.2";
+const VERSI_APP = "2.3";
 // ===================================================
 
 const BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents";
@@ -29,10 +29,10 @@ const ONLINE = ["GoFood", "GrabFood", "ShopeeFood"];
 /* 1) Jalankan SEKALI setelah paste / update script */
 function pasangPenjaga() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger("cekSemua").timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger("cekSemua").timeBased().everyMinutes(10).create();
   ScriptApp.newTrigger("rekapHarian").timeBased().atHour(7).nearMinute(0).everyDays(1).inTimezone(TZ).create();
   cekSemua();
-  Logger.log("Penjaga terpasang: cek tiap 5 menit + rekap harian jam 07.00.");
+  Logger.log("Penjaga terpasang: cek tiap 10 menit + rekap harian jam 07.00.");
 }
 
 /* 2) Cari ID grup WA. Nomor pengirim Fonnte harus sudah jadi anggota grup. */

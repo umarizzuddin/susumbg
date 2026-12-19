@@ -225,24 +225,19 @@ function mulaiSync(){
     produk=snap.docs.map(d=>d.data());saveG("produk",produk);
     if(["dashboard","kasir","produk","stok"].includes(halaman))renderNanti();
   },e=>console.error("sync produk",e)));
-  unsubs.push(ref("transaksi").where("waktu",">=",batasSync()).onSnapshot(snap=>{
-    transaksi=snap.docs.map(d=>d.data()).concat(arsipTrx).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));save("trx",transaksi);
+  unsubs.push(ref("transaksi").where("waktu",">=",awalLive(2)).onSnapshot(snap=>{
+    trxLive=snap.docs.map(d=>d.data());gabungTrx();
     if(["dashboard","laporan"].includes(halaman))renderNanti();
   },e=>console.error("sync transaksi",e)));
-  unsubs.push(ref("pengeluaran").onSnapshot(snap=>{
-    pengeluaran=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));save("pengeluaran",pengeluaran);
+  unsubs.push(ref("pengeluaran").where("waktu",">=",awalLive(7)).onSnapshot(snap=>{
+    kelLive=snap.docs.map(d=>d.data());gabungKel();
     if(["keluar","laporan"].includes(halaman))renderNanti();
   },e=>console.error("sync pengeluaran",e)));
-  unsubs.push(ref("absen").where("waktu",">=",batasSync()).onSnapshot(snap=>{
+  unsubs.push(ref("absen").where("waktu",">=",awalLive(7)).onSnapshot(snap=>{
     absen=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));simpanAbsen();
     if(halaman==="absen")renderNanti();
   },e=>console.error("sync absen",e)));
-  unsubs.push(ref("alert").orderBy("waktu","desc").limit(30).onSnapshot(snap=>{
-    alertList=snap.docs.map(d=>d.data());if(halaman==="laporan")renderNanti();
-  },e=>console.error("sync alert",e)));
-  unsubs.push(ref("log").orderBy("waktu","desc").limit(50).onSnapshot(snap=>{
-    logList=snap.docs.map(d=>d.data());if(halaman==="laporan")renderNanti();
-  },e=>console.error("sync log",e)));
+  isiRiwayat();
   unsubs.push(db.collection("config").doc("app").onSnapshot(doc=>{
     if(!doc.exists)return;
     const d=doc.data();
@@ -498,7 +493,7 @@ function terapkanCabang(kode){
   /* muat ulang data lokal milik cabang baru */
   transaksi=load("trx",[]);
   pengeluaran=load("pengeluaran",[]);
-  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;
+  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;trxLive=[];trxLama=[];kelLive=[];kelLama=[];kontrolAt=0;
   keranjang=[];diskonNom=0;diskonPersen=0;pajak=0;catatan="";
   gambarLabelCabang();
   halaman="dashboard";render();
@@ -1136,6 +1131,7 @@ function viewLaporan(){
   const now=new Date();
   const rentang=rentangLaporan();
   if(rentang.start.toISOString()<batasSync())setTimeout(()=>muatArsip(rentang.start),0);
+  setTimeout(muatKontrol,0);
   const f=trxSah().filter(t=>dalamRentang(t.waktu,rentang));
   const pemasukan=f.reduce((s,t)=>s+t.total,0);
   const laba=f.reduce((s,t)=>s+t.laba,0);
@@ -1429,7 +1425,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.2";
+const APP_VERSI="2.3";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1816,11 +1812,41 @@ async function muatArsip(start){
   try{
     const snap=await ref("transaksi").where("waktu",">=",s).where("waktu","<",sampai).get();
     arsipTrx=arsipTrx.concat(snap.docs.map(d=>d.data()));arsipDari=s;
-    const baru=transaksi.filter(t=>t.waktu>=b);
-    transaksi=baru.concat(arsipTrx).sort((a,c)=>new Date(c.waktu)-new Date(a.waktu));
-    renderNanti();
+    gabungTrx();renderNanti();
   }catch(e){console.error("arsip",e);}
   lagiArsip=false;
+}
+
+/* ---------- Hemat kuota v2.3 ----------
+   Firestore menagih ulang SEMUA hasil query kalau koneksi HP putus > 30 menit
+   (layar mati, app di background). Jadi listener live cuma ambil data 2 hari
+   (transaksi) / 7 hari (pengeluaran, absen). Riwayat 40 hari disimpan di HP dan
+   cuma ditambah selisih harinya (sekali sehari). Log & alert diambil saat buka Laporan. */
+let trxLive=[],trxLama=[],kelLive=[],kelLama=[],kontrolAt=0;
+function awalLive(h){const d=new Date();d.setDate(d.getDate()-(h-1));d.setHours(0,0,0,0);return d.toISOString();}
+function unikGabung(...arrs){const m=new Map();arrs.forEach(a=>(a||[]).forEach(x=>{if(x&&x.id!=null&&!m.has(x.id))m.set(x.id,x);}));return [...m.values()].sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));}
+function gabungTrx(){const L=awalLive(2);transaksi=unikGabung(trxLive,trxLama.filter(t=>t.waktu<L),arsipTrx);save("trx",transaksi);}
+function gabungKel(){const L=awalLive(7);pengeluaran=unikGabung(kelLive,kelLama.filter(e=>e.waktu<L));save("pengeluaran",pengeluaran);}
+async function isiRiwayat(){
+  if(!db)return;
+  const b=batasSync();
+  const tarik=async(col,simpan,kunci,L)=>{
+    let lama=load(simpan,[]).filter(x=>x.waktu>=b);
+    let dari=localStorage.getItem(k(kunci))||b;if(dari<b)dari=b;
+    if(dari<L){const q=await ref(col).where("waktu",">=",dari).where("waktu","<",L).get();lama=unikGabung(lama,q.docs.map(d=>d.data()));}
+    save(simpan,lama);localStorage.setItem(k(kunci),L);return lama;
+  };
+  try{trxLama=await tarik("transaksi","trxLama","trxSampai",awalLive(2));gabungTrx();}catch(e){console.error("riwayat trx",e);}
+  try{kelLama=await tarik("pengeluaran","kelLama","kelSampai",awalLive(7));gabungKel();}catch(e){console.error("riwayat keluar",e);}
+  renderNanti();
+}
+async function muatKontrol(){
+  if(!db||Date.now()-kontrolAt<300000)return;kontrolAt=Date.now();
+  try{
+    const [a,l]=await Promise.all([ref("alert").orderBy("waktu","desc").limit(30).get(),ref("log").orderBy("waktu","desc").limit(50).get()]);
+    alertList=a.docs.map(d=>d.data());logList=l.docs.map(d=>d.data());
+    if(halaman==="laporan")renderNanti();
+  }catch(e){console.error("kontrol",e);kontrolAt=0;}
 }
 
 /* ---------- util ---------- */
