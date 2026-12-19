@@ -224,19 +224,19 @@ function mulaiSync(){
   unsubs.push(ref("produk").onSnapshot(snap=>{
     produk=snap.docs.map(d=>d.data());saveG("produk",produk);
     if(["dashboard","kasir","produk","stok"].includes(halaman))renderNanti();
-  },e=>console.error("sync produk",e)));
+  },e=>syncGagal("produk",e)));
   unsubs.push(ref("transaksi").where("waktu",">=",awalLive(2)).onSnapshot(snap=>{
     trxLive=snap.docs.map(d=>d.data());gabungTrx();
     if(["dashboard","laporan"].includes(halaman))renderNanti();
-  },e=>console.error("sync transaksi",e)));
+  },e=>syncGagal("transaksi",e)));
   unsubs.push(ref("pengeluaran").where("waktu",">=",awalLive(7)).onSnapshot(snap=>{
     kelLive=snap.docs.map(d=>d.data());gabungKel();
     if(["keluar","laporan"].includes(halaman))renderNanti();
-  },e=>console.error("sync pengeluaran",e)));
+  },e=>syncGagal("pengeluaran",e)));
   unsubs.push(ref("absen").where("waktu",">=",awalLive(7)).onSnapshot(snap=>{
     absen=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));simpanAbsen();
     if(halaman==="absen")renderNanti();
-  },e=>console.error("sync absen",e)));
+  },e=>syncGagal("absen",e)));
   isiRiwayat();
   unsubs.push(db.collection("config").doc("app").onSnapshot(doc=>{
     if(!doc.exists)return;
@@ -257,7 +257,7 @@ function mulaiSync(){
     susunCabang(KONFIG);gambarLabelCabang();
     if(!CABANG[CB]){terapkanCabang("c1");return;}
     if(["kasir","produk"].includes(halaman))renderNanti();
-  },e=>console.error("sync config",e)));
+  },e=>syncGagal("config",e)));
 }
 async function pushSemuaKeCloud(){
   if(!db)return;
@@ -1425,7 +1425,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.3";
+const APP_VERSI="2.4";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1509,7 +1509,8 @@ async function cekJadwal(){
     }
   }catch(e){console.warn("cekJadwal",e);}
 }
-setInterval(cekJadwal,60000);setTimeout(cekJadwal,15000);
+/* v2.4: cek belum absen/closing/sepi dipindah ke Apps Script (baca langsung dari database).
+   Dari HP bisa salah kalau data di HP basi (koneksi sempat putus). */
 
 /* ---------- Riwayat & batal transaksi (kasir) ---------- */
 function riwayatHariIni(){
@@ -1848,6 +1849,16 @@ async function muatKontrol(){
     if(halaman==="laporan")renderNanti();
   }catch(e){console.error("kontrol",e);kontrolAt=0;}
 }
+
+/* Listener Firestore mati permanen kalau error (mis. kuota habis / sinyal hilang lama).
+   Sambung ulang otomatis tiap 2 menit sampai berhasil. */
+let ulangSyncTimer=null;
+function syncGagal(nama,e){
+  console.error("sync "+nama,e);
+  if(ulangSyncTimer)return;
+  ulangSyncTimer=setTimeout(()=>{ulangSyncTimer=null;if(db&&navigator.onLine)mulaiSync();else syncGagal(nama,"offline");},120000);
+}
+window.addEventListener("online",()=>{if(db&&!ulangSyncTimer)setTimeout(mulaiSync,3000);});
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}
