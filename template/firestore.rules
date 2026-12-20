@@ -1,0 +1,65 @@
+rules_version = '2';
+// TEMPLATE APLIKASI KLIEN – Firestore rules (versi aman)
+//
+// Bedanya sama versi lama (yang read/write: if true):
+//  - SEMUA data cuma bisa dibuka HP yang sudah LOGIN pakai akun usaha ini
+//    DAN uid-nya terdaftar di koleksi /akses (dibuat izzu lewat Firebase Console).
+//    Orang lain yang cuma punya apiKey (kelihatan di index.html) ga bisa baca/ubah apa pun,
+//    walaupun dia bikin akun sendiri.
+//  - transaksi: ga bisa dihapus, yang boleh diubah cuma tanda "batal"
+//  - log & alert: cuma bisa DITAMBAH, ga bisa diedit / dihapus dari HP
+//  - /akses ga bisa diubah dari aplikasi sama sekali (cuma dari Console)
+//
+// Apps Script (penjaga + relay notif) pakai akun Google pemilik project (OAuth),
+// jadi ga kena rules ini dan ga butuh apiKey.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function login() {
+      return request.auth != null;
+    }
+    // Akun terdaftar = ada dokumen /akses/{uid}
+    function anggota() {
+      return login() && exists(/databases/$(database)/documents/akses/$(request.auth.uid));
+    }
+    // Field yang berubah cuma yang ada di daftar
+    function cumaUbah(daftar) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(daftar);
+    }
+
+    // Daftar akun yang boleh masuk. Diisi izzu dari Console, HP cuma boleh cek dirinya sendiri.
+    match /akses/{uid} {
+      allow read: if login() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Menu & pengaturan bersama (stok ada di dokumen produk, jadi kasir perlu nulis)
+    match /produk/{id} { allow read, write: if anggota(); }
+    match /config/{id} { allow read, write: if anggota(); }
+
+    // Data lama sebelum multi-cabang (cuma dibaca untuk migrasi)
+    match /transaksi/{id}   { allow read: if anggota(); allow write: if false; }
+    match /pengeluaran/{id} { allow read: if anggota(); allow write: if false; }
+
+    match /toko/{cb} { allow read: if anggota(); allow write: if false; }
+
+    match /toko/{cb}/transaksi/{id} {
+      allow read, create: if anggota();
+      allow update: if anggota() && cumaUbah(['batal', 'alasanBatal', 'waktuBatal', 'olehBatal']);
+      allow delete: if false;
+    }
+    // Hapus pengeluaran & absen masih fitur app (tercatat di log + alert "hapus")
+    match /toko/{cb}/pengeluaran/{id} { allow read, write: if anggota(); }
+    match /toko/{cb}/absen/{id} {
+      allow read, create, delete: if anggota();
+      // Setelah tersimpan, foto/nama/jam absen ga bisa diakali. Yang boleh nyusul cuma jam server.
+      allow update: if anggota() && cumaUbah(['waktuServer']);
+    }
+
+    match /toko/{cb}/log/{id}   { allow read, create: if anggota(); }
+    match /toko/{cb}/alert/{id} { allow read, create: if anggota(); }
+
+    // Selain yang di atas: tutup
+    match /{path=**} { allow read, write: if false; }
+  }
+}

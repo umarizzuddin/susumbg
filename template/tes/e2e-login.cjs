@@ -1,0 +1,40 @@
+const {chromium}=require('playwright');const fs=require('fs');
+const path=require('path');const NM=path.join(__dirname,'node_modules/firebase/');
+const AUTH='http://127.0.0.1:9099', FS='http://127.0.0.1:8080/v1/projects/demo-tes/databases/(default)/documents';
+const post=(u,b,h={})=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify(b)}).then(r=>r.json());
+(async()=>{
+  // akun kasir@tes.app (terdaftar) & asing@tes.app (tidak) dibuat seed-akun.cjs
+  let html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  html=html.replace('projectId:"ISI_PROJECT"','projectId:"demo-tes"').replace('apiKey:"ISI_API_KEY"','apiKey:"fake-key"')
+    .replace('db=firebase.firestore();','db=firebase.firestore();db.useEmulator("127.0.0.1",8080);firebase.auth().useEmulator("http://127.0.0.1:9099",{disableWarnings:true});');
+  fs.writeFileSync(path.join(__dirname,'tmp-template.html'),html);
+  const b=await chromium.launch();const p=await b.newPage({viewport:{width:390,height:844}});
+  await p.route('https://www.gstatic.com/**',r=>{const f=r.request().url().split('/').pop();r.fulfill({path:NM+f,contentType:'application/javascript'});});
+  p.on('pageerror',e=>console.log('ERR',e.message));p.on('dialog',d=>d.accept());
+  await p.goto('file://'+path.join(__dirname,'tmp-template.html'));await p.waitForTimeout(2500);
+  console.log('layar login muncul:',await p.isVisible('#layarLogin'));
+  await p.screenshot({path:path.join(__dirname,'tmp-login.png')});
+  await p.fill('#lgEmail','kasir@tes.app');await p.fill('#lgPass','salah');await p.click('#lgBtn');await p.waitForTimeout(1500);
+  console.log('password salah ->',await p.textContent('#lgErr'));
+  await p.fill('#lgPass','rahasia123');await p.fill('#lgEmail','asing@tes.app');await p.click('#lgBtn');await p.waitForTimeout(2000);
+  console.log('akun asing ->',await p.textContent('#lgErr'));
+  await p.evaluate(()=>firebase.auth().signOut());await p.waitForTimeout(1000);
+  await p.fill('#lgEmail','kasir@tes.app');await p.fill('#lgPass','rahasia123');await p.click('#lgBtn');await p.waitForTimeout(3000);
+  console.log('kasir terdaftar, layar login hilang:',!(await p.isVisible('#layarLogin').catch(()=>false)));
+  // transaksi lewat alur kasir asli
+  await p.evaluate(()=>{halaman='kasir';render();});await p.waitForTimeout(300);
+  await p.evaluate(()=>{const pr=produk.find(x=>x.aktif);dbSet("transaksi","TES1",{id:"TES1",waktu:new Date().toISOString(),total:10000,metode:"Cash",items:[]});
+    alertOwner("tes","tes alert");dbSet("absen","AB1",{id:"AB1",waktu:new Date().toISOString(),nama:"Rina",tipe:"opening",foto:""});
+    const r=ref("absen").doc("AB1");});
+  await p.waitForTimeout(2500);
+  const cek=async path=>(await fetch(FS+path,{headers:{Authorization:'Bearer owner'}})).status;
+  console.log('transaksi masuk server:',await cek('/toko/c1/transaksi/TES1'));
+  console.log('config tersimpan? (render awal)',await cek('/config/app'));
+  const al=await (await fetch(FS+'/toko/c1/alert',{headers:{Authorization:'Bearer owner'}})).json();
+  console.log('alert masuk:',(al.documents||[]).length);
+  // coba batalin & ubah nominal dari HP (harus ditolak)
+  const hasil=await p.evaluate(async()=>{try{await ref("transaksi").doc("TES1").update({total:1});return "LOLOS (buruk)";}catch(e){return "ditolak: "+e.code;}});
+  console.log('ubah nominal:',hasil);
+  await p.evaluate(()=>{halaman='absen';render();});await p.waitForTimeout(400);await p.screenshot({path:path.join(__dirname,'tmp-absen.png')});
+  await b.close();
+})().catch(e=>{console.error(e);process.exit(1)});
