@@ -1,5 +1,16 @@
 /******************************************************************
- * SUSU RAKYAT – PENJAGA SEMUA CABANG & RELAY WA (Google Apps Script) v2.3 (hemat kuota)
+ * SUSU RAKYAT – PENJAGA SEMUA CABANG & NOTIF OWNER (Google Apps Script) v3.0
+ *
+ * v3.0:
+ *  - Notif ke TELEGRAM owner (standar). WA lewat Fonnte opsional.
+ *    Dulu: kalau grup/nomor WA kosong, SEMUA alert berhenti diam-diam (bug).
+ *  - Baca/tulis database pakai akun Google yang menjalankan script ini (bukan API key),
+ *    karena database sekarang dikunci untuk orang luar. Akun ini harus pemilik / editor
+ *    project Firebase.
+ *  - Relay: app cuma kirim {cb, id}. Isi pesan dibaca dari database, jadi link relay
+ *    tidak bisa dipakai orang lain untuk kirim pesan palsu ke owner.
+ *  - Alert dari HP yang belum terkirim (HP offline / relay gagal) dikirim ulang tiap cek.
+ *  - Daftar cabang dari pengaturan app (tidak ada lagi "cabang hantu" c2/c3 untuk usaha 1 outlet).
  *
  * Tiap 5 menit ngecek SEMUA cabang (cabang baru otomatis ikut):
  *  - belum absen opening lewat jam buka + toleransi
@@ -15,11 +26,16 @@
  ******************************************************************/
 
 // ===================== SETTING =====================
-const PROJECT_ID   = "susu-rakyat-pos";
-const API_KEY      = "AIzaSyBfmC_tOIcLryvV4buBVNbTg2oGb6ZwWtA";
-const FONNTE_TOKEN = "ISI_TOKEN_FONNTE";
+const PROJECT_ID = "susu-rakyat-pos";
+const NAMA_USAHA = "Susu Rakyat";
 const TZ = "Asia/Jakarta";
-const VERSI_APP = "2.3";
+const VERSI_APP = "3.0";
+/* Token & penerima disimpan di Script Properties (Project Settings > Script Properties),
+   BUKAN di kode:
+     TG_TOKEN      token bot Telegram dari @BotFather            (wajib untuk Telegram)
+     TG_CHAT       chat id penerima, pisah koma (isi otomatis lewat ambilChatTelegram)
+     FONNTE_TOKEN  token Fonnte, kalau owner mau WA juga        (opsional) */
+function prop(k) { return PropertiesService.getScriptProperties().getProperty(k) || ""; }
 // ===================================================
 
 const BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents";
@@ -34,8 +50,27 @@ function pasangPenjaga() {
   Logger.log("Penjaga terpasang: cek tiap 10 menit + rekap harian jam 07.00.");
 }
 
-/* 2) Cari ID grup WA. Nomor pengirim Fonnte harus sudah jadi anggota grup. */
+/* 2) Telegram: owner buka bot-nya di Telegram, tekan START (atau kirim pesan apa saja),
+      lalu jalankan fungsi ini sekali. Chat id penerima tersimpan otomatis. */
+function ambilChatTelegram() {
+  const tok = prop("TG_TOKEN");
+  if (!tok) { Logger.log("Isi dulu TG_TOKEN di Script Properties."); return; }
+  const r = UrlFetchApp.fetch("https://api.telegram.org/bot" + tok + "/getUpdates", { muteHttpExceptions: true });
+  const d = JSON.parse(r.getContentText());
+  const ada = {};
+  (d.result || []).forEach(u => { const m = u.message || u.my_chat_member || u.channel_post; if (m && m.chat) ada[m.chat.id] = (m.chat.title || ((m.chat.first_name || "") + " " + (m.chat.last_name || ""))).trim(); });
+  const ids = Object.keys(ada);
+  if (!ids.length) { Logger.log("Belum ada chat. Minta owner buka bot di Telegram, tekan START, lalu jalankan lagi."); return; }
+  const lama = prop("TG_CHAT").split(",").filter(Boolean);
+  const gabung = Array.from(new Set(lama.concat(ids)));
+  PropertiesService.getScriptProperties().setProperty("TG_CHAT", gabung.join(","));
+  ids.forEach(i => Logger.log("Penerima: " + ada[i] + " → " + i));
+  Logger.log("TG_CHAT sekarang: " + gabung.join(","));
+}
+
+/* 2b) WA opsional: cari ID grup WA. Nomor pengirim Fonnte harus sudah jadi anggota grup. */
 function lihatGrup() {
+  const FONNTE_TOKEN = prop("FONNTE_TOKEN");
   UrlFetchApp.fetch("https://api.fonnte.com/fetch-group", { method: "post", headers: { Authorization: FONNTE_TOKEN }, muteHttpExceptions: true });
   Utilities.sleep(3000);
   const r = UrlFetchApp.fetch("https://api.fonnte.com/get-whatsapp-group", { method: "post", headers: { Authorization: FONNTE_TOKEN }, muteHttpExceptions: true });
@@ -45,24 +80,59 @@ function lihatGrup() {
   Logger.log("Copy ID grup manajemen (yang berakhiran @g.us) ke app: Pengaturan Owner → ID grup WA.");
 }
 
-/* 3) Tes kirim ke tujuan yang diatur di app */
-function tesWA() { kirimWA(bacaConfig().anti || {}, "✅ Tes dari Apps Script berhasil. Penjaga semua cabang aktif."); }
+/* 3) Tes kirim ke semua penerima */
+function tesKirim() { kirim(antiDari(bacaConfig()), "✅ Tes dari Apps Script berhasil. Penjaga semua cabang aktif."); }
+function tesWA() { tesKirim(); }
 
-/* Relay: app POST {pesan} ke URL web app ini */
+/* Relay: app POST {cb, id} setelah alert tersimpan. Isi pesan dibaca dari database. */
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
-    if (d && d.pesan) kirimWA(bacaConfig().anti || {}, String(d.pesan).slice(0, 4000));
+    if (d && /^c\d{1,3}$/.test(d.cb || "") && /^[A-Za-z0-9_\-.:]{1,120}$/.test(d.id || "")) {
+      const lock = LockService.getScriptLock();
+      if (lock.tryLock(20000)) {
+        try {
+          const cfg = bacaConfig();
+          const nama = (daftarCabang(cfg).find(x => x[0] === d.cb) || [d.cb, d.cb])[1];
+          kirimAlertDb(antiDari(cfg), d.cb, nama, d.id);
+        } finally { lock.releaseLock(); }
+      }
+    }
   } catch (err) { console.error(err); }
   return ContentService.createTextOutput("ok");
 }
-function doGet() { return ContentService.createTextOutput("Relay WA Susu Rakyat aktif v" + VERSI_APP); }
+function doGet() { return ContentService.createTextOutput("Relay notif " + NAMA_USAHA + " aktif v" + VERSI_APP); }
+
+/* Kirim 1 alert dari database (kalau belum pernah terkirim), lalu tandai terkirim. */
+function kirimAlertDb(anti, cb, nama, id) {
+  const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + "/alert/" + encodeURIComponent(id), { headers: hdr(), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return false;
+  const dok = JSON.parse(r.getContentText());
+  const a = objek(dok.fields);
+  if (a.terkirim) return false;
+  if (!tandaiTerkirim(cb, id, dok.updateTime)) return false;   // gagal = sudah ditandai proses lain, jangan kirim dobel
+  kirim(anti, "🚨 *" + NAMA_USAHA + " · " + nama + "*\n" + String(a.teks || "").slice(0, 3500));
+  return true;
+}
+function tandaiTerkirim(cb, id, updateTime) {
+  const url = BASE + "/toko/" + cb + "/alert/" + encodeURIComponent(id) + "?updateMask.fieldPaths=terkirim&currentDocument.updateTime=" + encodeURIComponent(updateTime);
+  const r = UrlFetchApp.fetch(url, { method: "patch", contentType: "application/json", headers: hdr(),
+    payload: JSON.stringify({ fields: { terkirim: { booleanValue: true } } }), muteHttpExceptions: true });
+  return r.getResponseCode() === 200;
+}
+/* Alert yang dibuat HP tapi belum terkirim (HP offline, relay belum diisi, dll.) */
+function kirimTertunda(anti, cb, nama) {
+  const sejak = new Date(Date.now() - 6 * 3600000).toISOString();
+  query(cb, "alert", ["id", "terkirim", "oleh"], sejak, 30)
+    .filter(a => !a.terkirim && a.id)
+    .forEach(a => { try { kirimAlertDb(anti, cb, nama, a.id); } catch (err) { console.error(err); } });
+}
 
 /* ================= PENGECEKAN TIAP 5 MENIT ================= */
 function cekSemua() {
   const cfg = bacaConfig();
   const anti = antiDari(cfg);
-  if (!anti.grup && !anti.wa) { Logger.log("Tujuan WA (grup / nomor) belum diisi di app."); return; }
+  if (!adaPenerima(anti)) { Logger.log("Belum ada penerima: isi TG_TOKEN + TG_CHAT (Telegram) atau FONNTE_TOKEN + grup/nomor WA di app."); return; }
   const now = new Date();
 
   daftarCabang(cfg).forEach(([cb, nama]) => {
@@ -74,8 +144,9 @@ function cekSemua() {
       const m = menitBisnis(now, ij);
       const awal = awalHariBisnis(hb, ij), akhir = new Date(awal.getTime() + 86400000);
       const dlmHari = x => { const w = new Date(x.waktu); return w >= awal && w < akhir; };
-      const kepala = "🚨 *Susu Rakyat · " + nama + "*\n";
-      const kirim = (kunci, jenis, teks) => { if (buatAlertSekali(cb, kunci, jenis, teks)) kirimWA(anti, kepala + teks); };
+      try { kirimTertunda(anti, cb, nama); } catch (err) { console.error("tertunda " + cb + ": " + err); }
+      const kepala = "🚨 *" + NAMA_USAHA + " · " + nama + "*\n";
+      const kirim = (kunci, jenis, teks) => { if (buatAlertSekali(cb, kunci, jenis, teks)) kirimSaja(anti, kepala + teks); };
       const jamNow = Utilities.formatDate(now, TZ, "HH:mm");
 
       const abs = query(cb, "absen", ["tipe", "waktu", "nama", "versi", "shift", "hasil"], awal.toISOString()).filter(dlmHari);
@@ -132,7 +203,7 @@ function rekapHarian() {
   const anti = antiDari(cfg);
   const kemarin = new Date(Date.now() - 86400000);
   const tglK = Utilities.formatDate(kemarin, TZ, "yyyy-MM-dd");
-  const L = ["📊 *REKAP HARIAN SUSU RAKYAT*", tglIndo(kemarin, true), ""];
+  const L = ["📊 *REKAP HARIAN " + NAMA_USAHA.toUpperCase() + "*", tglIndo(kemarin, true), ""];
   let totOmzet = 0, totTrx = 0;
 
   daftarCabang(cfg).forEach(([cb, nama]) => {
@@ -170,14 +241,17 @@ function rekapHarian() {
       L.push("");
     } catch (err) { L.push("🏪 *" + nama + "*: gagal dibaca (" + err + ")", ""); }
   });
-  L.push("*TOTAL SEMUA CABANG: " + rp(totOmzet) + " (" + totTrx + " trx)*");
-  kirimWA(anti, L.join("\n"));
+  if (daftarCabang(cfg).length > 1) L.push("*TOTAL SEMUA CABANG: " + rp(totOmzet) + " (" + totTrx + " trx)*");
+  kirim(anti, L.join("\n"));
 }
 
 /* ================= HELPER ================= */
 function antiDari(cfg) { return Object.assign({ telat: 5, telatTutup: 30, sepi: 90, onlineSepi: 180 }, cfg.anti || {}); }
 function daftarCabang(cfg) {
-  const nama = { c1: "Cabang 1 (Pusat)", c2: "Cabang 2", c3: "Cabang 3" };
+  /* Cabang dasar dikirim app (config.cabangDasar). Fallback c1 saja, bukan c1-c3. */
+  const nama = {};
+  const dasar = cfg.cabangDasar || { c1: { nama: "Cabang 1" } };
+  Object.keys(dasar).forEach(k => nama[k] = (dasar[k] && dasar[k].nama) || k);
   const extra = cfg.cabangExtra || {};
   Object.keys(extra).forEach(k => nama[k] = (extra[k] && extra[k].nama) || k);
   Object.keys(cfg.namaCabang || {}).forEach(k => { if (nama[k]) nama[k] = cfg.namaCabang[k]; });
@@ -238,10 +312,13 @@ function nilai(v) {
 }
 function objek(fields) { const o = {}; Object.keys(fields || {}).forEach(k => o[k] = nilai(fields[k])); return o; }
 
+/* Akses database pakai akun Google yang menjalankan script (database dikunci untuk orang luar). */
+function hdr() { return { Authorization: "Bearer " + ScriptApp.getOAuthToken() }; }
+
 function bacaConfig() {
-  const url = BASE + "/config/app?key=" + API_KEY +
-    "&mask.fieldPaths=anti&mask.fieldPaths=jadwal&mask.fieldPaths=cabangExtra&mask.fieldPaths=namaCabang";
-  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  const url = BASE + "/config/app?" +
+    "mask.fieldPaths=anti&mask.fieldPaths=jadwal&mask.fieldPaths=cabangExtra&mask.fieldPaths=namaCabang&mask.fieldPaths=cabangDasar";
+  const r = UrlFetchApp.fetch(url, { headers: hdr(), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error("Gagal baca config: " + r.getContentText());
   return objek(JSON.parse(r.getContentText()).fields);
 }
@@ -253,8 +330,8 @@ function query(cb, koleksi, kolom, sejakISO, terbaru) {
     where: { fieldFilter: { field: { fieldPath: "waktu" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: sejakISO } } }
   } };
   if (terbaru) { body.structuredQuery.orderBy = [{ field: { fieldPath: "waktu" }, direction: "DESCENDING" }]; body.structuredQuery.limit = terbaru; }
-  const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + ":runQuery?key=" + API_KEY,
-    { method: "post", contentType: "application/json", payload: JSON.stringify(body), muteHttpExceptions: true });
+  const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + ":runQuery",
+    { method: "post", contentType: "application/json", headers: hdr(), payload: JSON.stringify(body), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error("Query " + koleksi + " gagal: " + r.getContentText());
   return JSON.parse(r.getContentText()).filter(x => x.document).map(x => objek(x.document.fields));
 }
@@ -263,19 +340,38 @@ function query(cb, koleksi, kolom, sejakISO, terbaru) {
 function buatAlertSekali(cb, kunci, jenis, teks) {
   const body = { fields: {
     id: { stringValue: kunci }, jenis: { stringValue: jenis }, teks: { stringValue: teks },
-    waktu: { stringValue: new Date().toISOString() }, cabang: { stringValue: cb }, oleh: { stringValue: "Apps Script" }
+    waktu: { stringValue: new Date().toISOString() }, cabang: { stringValue: cb }, oleh: { stringValue: "Apps Script" },
+    dibuat: { timestampValue: new Date().toISOString() }, terkirim: { booleanValue: true }
   } };
-  const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + "/alert?documentId=" + encodeURIComponent(kunci) + "&key=" + API_KEY,
-    { method: "post", contentType: "application/json", payload: JSON.stringify(body), muteHttpExceptions: true });
+  const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + "/alert?documentId=" + encodeURIComponent(kunci),
+    { method: "post", contentType: "application/json", headers: hdr(), payload: JSON.stringify(body), muteHttpExceptions: true });
   return r.getResponseCode() === 200;
 }
 
-/* Kirim ke grup + nomor owner (yang diisi di app) lewat Fonnte */
-function kirimWA(anti, pesan) {
-  const target = [anti.grup, anti.wa].filter(Boolean).join(",");
-  if (!target) { Logger.log("Tujuan WA belum diisi di app."); return; }
-  const r = UrlFetchApp.fetch("https://api.fonnte.com/send", {
-    method: "post", headers: { Authorization: FONNTE_TOKEN },
-    payload: { target: target, message: pesan }, muteHttpExceptions: true });
-  Logger.log("Fonnte: " + r.getContentText());
+/* ================= KIRIM NOTIF ================= */
+function adaPenerima(anti) { return !!((prop("TG_TOKEN") && prop("TG_CHAT")) || (prop("FONNTE_TOKEN") && (anti.grup || anti.wa))); }
+/* Kirim ke semua penerima: Telegram (standar) + WA Fonnte (opsional). */
+function kirim(anti, pesan) { kirimSaja(anti, pesan); }
+function kirimSaja(anti, pesan) {
+  let terkirim = false;
+  const tok = prop("TG_TOKEN"), chats = prop("TG_CHAT").split(",").map(x => x.trim()).filter(Boolean);
+  if (tok && chats.length) {
+    const teks = String(pesan).replace(/\*/g, "");   // tanda tebal WA (*...*) dibuang untuk Telegram
+    chats.forEach(c => {
+      const r = UrlFetchApp.fetch("https://api.telegram.org/bot" + tok + "/sendMessage", {
+        method: "post", contentType: "application/json", muteHttpExceptions: true,
+        payload: JSON.stringify({ chat_id: c, text: teks.slice(0, 4000), disable_web_page_preview: true }) });
+      if (r.getResponseCode() === 200) terkirim = true; else Logger.log("Telegram " + c + ": " + r.getContentText());
+    });
+  }
+  const fon = prop("FONNTE_TOKEN"), target = [anti.grup, anti.wa].filter(Boolean).join(",");
+  if (fon && target) {
+    const r = UrlFetchApp.fetch("https://api.fonnte.com/send", {
+      method: "post", headers: { Authorization: fon }, payload: { target: target, message: pesan }, muteHttpExceptions: true });
+    Logger.log("Fonnte: " + r.getContentText());
+    terkirim = true;
+  }
+  if (!terkirim) Logger.log("Notif TIDAK terkirim (penerima belum diatur): " + String(pesan).slice(0, 80));
+  return terkirim;
 }
+function kirimWA(anti, pesan) { return kirimSaja(anti, pesan); }   // nama lama, biar fungsi lama tetap jalan

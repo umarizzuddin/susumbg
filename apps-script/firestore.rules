@@ -1,32 +1,103 @@
 rules_version = '2';
-// SUSU RAKYAT – Firestore rules
-// Inti perlindungannya:
-//  - log & alert: cuma bisa DITAMBAH, tidak bisa diedit / dihapus siapa pun dari HP
-//  - transaksi: tidak bisa dihapus, dan yang boleh diubah cuma tanda "batal"
-//    (jadi nominal/isi transaksi yang sudah tersimpan tidak bisa diakali)
+// ============================================================================
+// SUSU RAKYAT / MATA OWNER  -  Firestore rules v3 (login per peran)
+//
+// Peran:
+//  - OWNER : UID-nya ditulis di ownerUids() di bawah. Boleh semuanya.
+//  - KASIR : akun "HP outlet", punya dokumen peran/{uid} = {peran:"kasir", cabang:"c1"}.
+//            Dokumen peran cuma bisa dibuat/dihapus owner (lewat "Pasang HP" di aplikasi).
+//  - Orang luar / akun asing tanpa dokumen peran: tidak bisa baca atau tulis apa pun.
+//
+// Yang boleh dilakukan HP outlet tanpa owner:
+//  input transaksi, batalkan transaksi (sekali, wajib alasan, tidak bisa dibalikin),
+//  absen, catat pengeluaran, ubah stok cabangnya sendiri, tulis log & alert.
+// Semua data baru wajib bawa jam server (field "dibuat"), jadi jam HP yang diakali ketahuan.
+// Log & alert cuma bisa ditambah, tidak bisa diubah atau dihapus dari HP mana pun.
+// ============================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Menu & pengaturan bersama
-    match /produk/{id} { allow read, write: if true; }
-    match /config/{id} { allow read, write: if true; }
+    // ===== ISI SAAT SETUP: UID akun owner (Firebase Console > Authentication) =====
+    function ownerUids() { return ['ISI_UID_OWNER']; }
 
-    // Data lama sebelum multi-cabang (cuma dibaca untuk migrasi)
-    match /transaksi/{id}   { allow read: if true; allow write: if false; }
-    match /pengeluaran/{id} { allow read: if true; allow write: if false; }
+    function masuk() { return request.auth != null; }
+    function owner() { return masuk() && request.auth.uid in ownerUids(); }
+    function adaPeran() { return masuk() && exists(/databases/$(database)/documents/peran/$(request.auth.uid)); }
+    function peran() { return get(/databases/$(database)/documents/peran/$(request.auth.uid)).data; }
+    function kasir() { return adaPeran() && peran().peran == 'kasir'; }
+    function kasirDi(cb) { return kasir() && peran().cabang == cb; }
+    function staf() { return owner() || kasir(); }
+    function cuma(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function jamServer() { return request.resource.data.dibuat == request.time; }
 
-    match /toko/{cb} { allow read: if true; }
+    // Peran per akun
+    match /peran/{uid} {
+      allow read: if owner() || (masuk() && request.auth.uid == uid);
+      allow write: if owner();
+    }
+
+    // Pengaturan bersama (menu tambahan, QRIS, jadwal, aturan alert). Tidak berisi PIN.
+    match /config/{id} {
+      allow read: if staf();
+      allow write: if owner();
+    }
+
+    // Menu. HP outlet cuma boleh mengubah angka stok cabangnya sendiri.
+    match /produk/{id} {
+      allow read: if staf();
+      allow create, delete: if owner();
+      allow update: if owner() || stokSendiri();
+    }
+    function stokSendiri() {
+      let cb = peran().cabang;
+      let beda = request.resource.data.diff(resource.data).affectedKeys();
+      return kasir()
+        && beda.hasOnly(['stok', 'stokCabang'])
+        && (!beda.hasAny(['stok']) || cb == 'c1')
+        && (!beda.hasAny(['stokCabang'])
+            || request.resource.data.stokCabang.diff(resource.data.get('stokCabang', {})).affectedKeys().hasOnly([cb]));
+    }
+
+    // Data lama sebelum multi-cabang: cuma owner yang baca
+    match /transaksi/{id}   { allow read: if owner(); allow write: if false; }
+    match /pengeluaran/{id} { allow read: if owner(); allow write: if false; }
+
+    match /toko/{cb} { allow read: if owner() || kasirDi(cb); }
 
     match /toko/{cb}/transaksi/{id} {
-      allow read, create: if true;
-      allow update: if request.resource.data.diff(resource.data).affectedKeys()
-                      .hasOnly(['batal', 'alasanBatal', 'waktuBatal', 'olehBatal']);
+      allow read: if owner() || kasirDi(cb);
+      allow create: if owner() || (kasirDi(cb) && jamServer() && request.resource.data.get('batal', false) == false);
+      // Batal cuma sekali, wajib alasan, dan tidak bisa diaktifkan lagi
+      allow update: if (owner() || kasirDi(cb))
+                    && resource.data.get('batal', false) == false
+                    && request.resource.data.batal == true
+                    && request.resource.data.alasanBatal is string
+                    && request.resource.data.alasanBatal.size() > 0
+                    && cuma(['batal', 'alasanBatal', 'waktuBatal', 'olehBatal']);
       allow delete: if false;
     }
-    match /toko/{cb}/pengeluaran/{id} { allow read, write: if true; }
-    match /toko/{cb}/absen/{id}       { allow read, write: if true; }
 
-    match /toko/{cb}/log/{id}   { allow read, create: if true; }
-    match /toko/{cb}/alert/{id} { allow read, create: if true; }
+    match /toko/{cb}/pengeluaran/{id} {
+      allow read: if owner() || kasirDi(cb);
+      allow create: if owner() || (kasirDi(cb) && jamServer());
+      allow update, delete: if owner();
+    }
+
+    match /toko/{cb}/absen/{id} {
+      allow read: if owner() || kasirDi(cb);
+      allow create: if owner() || (kasirDi(cb) && jamServer());
+      allow update, delete: if owner();
+    }
+
+    match /toko/{cb}/log/{id} {
+      allow read: if owner() || kasirDi(cb);
+      allow create: if owner() || (kasirDi(cb) && jamServer());
+      allow update, delete: if false;
+    }
+    match /toko/{cb}/alert/{id} {
+      allow read: if owner() || kasirDi(cb);
+      allow create: if (owner() || kasirDi(cb)) && jamServer();
+      allow update, delete: if false;
+    }
   }
 }
