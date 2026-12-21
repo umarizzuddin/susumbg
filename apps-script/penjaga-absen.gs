@@ -9,6 +9,7 @@
  *  - outlet buka tapi lama tanpa transaksi
  *  - lama tanpa orderan GoFood/GrabFood/ShopeeFood (tanda toko online tutup/mati)
  * Tiap pagi jam 07.00 kirim REKAP HARIAN semua cabang.
+ * Tiap tanggal 1 jam 03.00 BACKUP data bulan lalu semua cabang ke Google Drive.
  *
  * Tujuan kirim (grup & nomor), jadwal & toleransi diambil dari app
  * (⚙️ Pengaturan Owner → Alert WA Owner). Di sini cuma isi SETTING.
@@ -19,7 +20,7 @@ const PROJECT_ID   = "susu-rakyat-pos";
 const API_KEY      = "AIzaSyBfmC_tOIcLryvV4buBVNbTg2oGb6ZwWtA";
 const FONNTE_TOKEN = "ISI_TOKEN_FONNTE";
 const TZ = "Asia/Jakarta";
-const VERSI_APP = "2.3";
+const VERSI_APP = "2.3";   // penanda absen, jangan diubah
 // ===================================================
 
 const BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents";
@@ -30,15 +31,17 @@ function pasangPenjaga() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger("cekSemua").timeBased().everyMinutes(10).create();
   ScriptApp.newTrigger("rekapHarian").timeBased().atHour(7).nearMinute(0).everyDays(1).inTimezone(TZ).create();
+  ScriptApp.newTrigger("backupBulanan").timeBased().onMonthDay(1).atHour(3).inTimezone(TZ).create();
+  tokenFonnte();
   cekSemua();
-  Logger.log("Penjaga terpasang: cek tiap 10 menit + rekap harian jam 07.00.");
+  Logger.log("Penjaga terpasang: cek tiap 10 menit + rekap harian jam 07.00 + backup tiap tanggal 1 jam 03.00.");
 }
 
 /* 2) Cari ID grup WA. Nomor pengirim Fonnte harus sudah jadi anggota grup. */
 function lihatGrup() {
-  UrlFetchApp.fetch("https://api.fonnte.com/fetch-group", { method: "post", headers: { Authorization: FONNTE_TOKEN }, muteHttpExceptions: true });
+  UrlFetchApp.fetch("https://api.fonnte.com/fetch-group", { method: "post", headers: { Authorization: tokenFonnte() }, muteHttpExceptions: true });
   Utilities.sleep(3000);
-  const r = UrlFetchApp.fetch("https://api.fonnte.com/get-whatsapp-group", { method: "post", headers: { Authorization: FONNTE_TOKEN }, muteHttpExceptions: true });
+  const r = UrlFetchApp.fetch("https://api.fonnte.com/get-whatsapp-group", { method: "post", headers: { Authorization: tokenFonnte() }, muteHttpExceptions: true });
   const d = JSON.parse(r.getContentText());
   if (!d.status) { Logger.log("Gagal: " + r.getContentText()); return; }
   d.data.forEach(g => Logger.log(g.name + "  →  " + g.id));
@@ -275,7 +278,93 @@ function kirimWA(anti, pesan) {
   const target = [anti.grup, anti.wa].filter(Boolean).join(",");
   if (!target) { Logger.log("Tujuan WA belum diisi di app."); return; }
   const r = UrlFetchApp.fetch("https://api.fonnte.com/send", {
-    method: "post", headers: { Authorization: FONNTE_TOKEN },
+    method: "post", headers: { Authorization: tokenFonnte() },
     payload: { target: target, message: pesan }, muteHttpExceptions: true });
   Logger.log("Fonnte: " + r.getContentText());
 }
+
+/* ================= TOKEN FONNTE TERSIMPAN PERMANEN =================
+   Sekali diisi di atas lalu script dijalankan, token disimpan di pengaturan script.
+   Kalau nanti paste ulang script versi baru, baris FONNTE_TOKEN boleh dibiarkan "ISI_TOKEN_FONNTE". */
+function tokenFonnte() {
+  const p = PropertiesService.getScriptProperties();
+  if (FONNTE_TOKEN && FONNTE_TOKEN !== "ISI_TOKEN_FONNTE") {
+    if (p.getProperty("FONNTE_TOKEN") !== FONNTE_TOKEN) p.setProperty("FONNTE_TOKEN", FONNTE_TOKEN);
+    return FONNTE_TOKEN;
+  }
+  return p.getProperty("FONNTE_TOKEN") || "";
+}
+
+/* ================= BACKUP BULANAN KE GOOGLE DRIVE =================
+   Folder "Backup Susu Rakyat" di Drive pemilik script. Tiap bulan:
+   - 1 Google Sheet (tab Transaksi, Pengeluaran, Absen) semua cabang, gampang dibuka
+   - 1 file JSON lengkap (tanpa foto) untuk cadangan teknis */
+function backupBulanan() {
+  const ym = Utilities.formatDate(new Date(), TZ, "yyyy-MM").split("-").map(Number);
+  const awalIni = new Date(ym[0] + "-" + String(ym[1]).padStart(2, "0") + "-01T00:00:00+07:00");
+  const yl = ym[1] === 1 ? ym[0] - 1 : ym[0], ml = ym[1] === 1 ? 12 : ym[1] - 1;
+  const awalLalu = new Date(yl + "-" + String(ml).padStart(2, "0") + "-01T00:00:00+07:00");
+  return backupRentang(awalLalu, awalIni, yl + "-" + String(ml).padStart(2, "0"));
+}
+/* Jalankan manual sekali: backup bulan lalu + bulan ini sampai hari ini */
+function backupSekarang() {
+  backupBulanan();
+  const ym = Utilities.formatDate(new Date(), TZ, "yyyy-MM");
+  backupRentang(new Date(ym + "-01T00:00:00+07:00"), new Date(), ym + " (sampai " + Utilities.formatDate(new Date(), TZ, "dd") + ")");
+}
+function folderBackup() {
+  const it = DriveApp.getFoldersByName("Backup Susu Rakyat");
+  return it.hasNext() ? it.next() : DriveApp.createFolder("Backup Susu Rakyat");
+}
+function queryRentang(induk, koleksi, kolom, dari, sampai) {
+  const body = { structuredQuery: {
+    from: [{ collectionId: koleksi }],
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "waktu" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: dari } } },
+      { fieldFilter: { field: { fieldPath: "waktu" }, op: "LESS_THAN", value: { stringValue: sampai } } } ] } }
+  } };
+  if (kolom) body.structuredQuery.select = { fields: kolom.map(f => ({ fieldPath: f })) };
+  const r = UrlFetchApp.fetch(BASE + induk + ":runQuery?key=" + API_KEY,
+    { method: "post", contentType: "application/json", payload: JSON.stringify(body), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error("Backup " + koleksi + " gagal: " + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText()).filter(x => x.document).map(x => objek(x.document.fields));
+}
+function backupRentang(mulai, akhir, label) {
+  const cfg = bacaConfig(), dari = mulai.toISOString(), sampai = akhir.toISOString();
+  const kolomAbsen = ["id", "tipe", "waktu", "nama", "cabang", "namaCabang", "flag", "shift", "hasil", "lokasi", "jarak", "hariKerja"];
+  const data = { label: label, dari: dari, sampai: sampai, dibuat: new Date().toISOString(), cabang: {} };
+  const rowsT = [["Cabang", "ID", "Waktu", "Metode", "Total", "Laba", "Batal", "Alasan batal", "Gratis", "Diskon Rp", "Diskon %", "Kasir", "Item", "Catatan"]];
+  const rowsK = [["Cabang", "Tanggal", "Detail", "Jumlah", "Harga", "Total", "Metode"]];
+  const rowsA = [["Cabang", "Waktu", "Tipe", "Nama", "Catatan (flag)", "Kas awal / fisik", "Selisih kas", "Temuan closing"]];
+  let nT = 0, nK = 0, nA = 0;
+  daftarCabang(cfg).forEach(([cb, nama]) => {
+    const induk = "/toko/" + cb;
+    const trx = queryRentang(induk, "transaksi", null, dari, sampai);
+    const kel = queryRentang(induk, "pengeluaran", null, dari, sampai);
+    const abs = queryRentang(induk, "absen", kolomAbsen, dari, sampai);
+    data.cabang[cb] = { nama: nama, transaksi: trx, pengeluaran: kel, absen: abs };
+    nT += trx.length; nK += kel.length; nA += abs.length;
+    trx.sort((a, b) => a.waktu < b.waktu ? -1 : 1).forEach(t => rowsT.push([nama, t.id, jamLengkap(t.waktu), t.metode, Number(t.total) || 0, Number(t.laba) || 0,
+      t.batal ? "YA" : "", t.alasanBatal || "", t.gratis ? "YA" : "", Number(t.diskonNom) || 0, Number(t.diskonPersen) || 0, t.kasir || "",
+      (t.items || []).map(x => x.qty + "x " + x.nama + " " + (x.ukuran || "") + ((x.toppings || []).length ? " + " + x.toppings.join(", ") : "")).join("; "), t.catatan || ""]));
+    kel.sort((a, b) => a.waktu < b.waktu ? -1 : 1).forEach(e => rowsK.push([nama, Utilities.formatDate(new Date(e.waktu), TZ, "yyyy-MM-dd"), e.detail || "",
+      Number(e.jumlah) || 0, Number(e.harga) || 0, Number(e.total) || 0, e.metode || ""]));
+    abs.sort((a, b) => a.waktu < b.waktu ? -1 : 1).forEach(a => rowsA.push([nama, jamLengkap(a.waktu), a.tipe, a.nama || "", (a.flag || []).join(", "),
+      a.shift ? (a.shift.kasAwal != null ? a.shift.kasAwal : a.shift.kasFisik) : "", a.hasil ? a.hasil.selisihKas : "", a.hasil ? (a.hasil.flags || []).join("; ") : ""]));
+  });
+  const folder = folderBackup();
+  const nama = "Backup Susu Rakyat " + label;
+  folder.createFile(nama + ".json", JSON.stringify(data), "application/json");
+  const ss = SpreadsheetApp.create(nama);
+  const isi = (sh, rows) => { sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows); sh.setFrozenRows(1); sh.getRange(1, 1, 1, rows[0].length).setFontWeight("bold"); };
+  const t1 = ss.getSheets()[0]; t1.setName("Transaksi"); isi(t1, rowsT);
+  isi(ss.insertSheet("Pengeluaran"), rowsK);
+  isi(ss.insertSheet("Absen"), rowsA);
+  DriveApp.getFileById(ss.getId()).moveTo(folder);
+  const pesan = "💾 *BACKUP DATA " + label + "*\nTersimpan di Google Drive folder \"Backup Susu Rakyat\".\n" +
+    nT + " transaksi · " + nK + " pengeluaran · " + nA + " absen (semua cabang)\n" + ss.getUrl();
+  try { kirimWA(antiDari(cfg), pesan); } catch (e) { console.error(e); }
+  Logger.log(pesan);
+  return ss.getUrl();
+}
+function jamLengkap(w) { return Utilities.formatDate(new Date(w), TZ, "yyyy-MM-dd HH:mm"); }
