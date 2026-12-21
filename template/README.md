@@ -27,8 +27,8 @@ cd template/tes && npm install && npm run tes
 ```
 Yang dites:
 - 44 aturan rules: orang tanpa login / akun asing ditolak; 17 serangan kasir dari temuan QA 21 Des ditolak (ganti PIN/QRIS/notif, ubah harga, hapus produk, batal tanpa alasan, un-batal, transaksi minus, hapus absen/pengeluaran, absen tanpa foto, buka cabang lain); owner bisa ngatur semuanya kecuali hapus transaksi
-- Login di aplikasi: password salah, akun belum terdaftar, akun terdaftar → data masuk server; kasir simpan PIN ditolak di layar; owner login pertama → menu awal masuk cloud
-- Apps Script: alert "belum absen" tetap jalan dengan Telegram saja (tanpa WA), 1x untuk 1 cabang (tanpa cabang hantu), ga dobel; relay nolak pesan tanpa token / token palsu / akun asing; hapus foto absen cuma yang >30 hari dan data absennya tetap ada
+- Login di aplikasi: password salah, akun belum terdaftar, akun terdaftar → data masuk server; kasir simpan PIN ditolak di layar; owner login pertama → menu awal masuk cloud; PIN tersimpan sebagai hash (bukan angka asli); keluar akun menghapus data usaha di HP
+- Apps Script: absen yang jamnya mundur ≥15 menit dari jam masuk server (jam HP diubah / offline) → alert ke owner 1x; alert "belum absen" tetap jalan dengan Telegram saja (tanpa WA), 1x untuk 1 cabang (tanpa cabang hantu), ga dobel; relay nolak pesan tanpa token / token palsu / akun asing; hapus foto absen cuma yang >30 hari dan data absennya tetap ada
 
 Yang **belum** dites: jalan di project Firebase + Apps Script asli (Google). Tes pertama itu pas bikin klien #1 atau project uji coba.
 

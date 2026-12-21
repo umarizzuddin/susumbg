@@ -52,8 +52,19 @@ const post=(u,b,h={})=>fetch(u,{method:'POST',headers:{'Content-Type':'applicati
   await p.waitForTimeout(2500);
   const pr=await (await fetch(FS+'/produk',{headers:{Authorization:'Bearer owner'}})).json();
   console.log('menu awal masuk cloud:',(pr.documents||[]).length,'produk');
-  await p.evaluate(()=>{KONFIG.pin="4321";simpanKonfig();});await p.waitForTimeout(1500);
-  console.log('owner simpan PIN -> PIN di server:',await pinServer());
+  // owner set PIN lewat form asli
+  await p.evaluate(()=>bukaPengaturanOwner());await p.waitForTimeout(300);
+  await p.fill('#pinBaru','4321');await p.fill('#pinUlang','4321');
+  await p.evaluate(()=>simpanPinBaru(false));await p.waitForTimeout(2500);
+  const pinSrv=await pinServer();
+  console.log('owner simpan PIN -> PIN di server berupa hash:',/^h1\$/.test(pinSrv)&&!pinSrv.includes('4321'));
+  await p.waitForTimeout(1500);
+  console.log('PIN benar/salah dicocokkan:',await p.evaluate(async()=>[await cocokPin("4321",KONFIG.pin),await cocokPin("1234",KONFIG.pin)]));
+  // keluar akun: data usaha di HP ikut dihapus, layar login muncul lagi
+  await p.evaluate(()=>{keluarAkun();});await p.waitForTimeout(5000);
+  // setelah reload, app cuma bikin ulang menu bawaan template (produk_, versiData_), data usaha lain harus hilang
+  const sisa=await p.evaluate(()=>Object.keys(localStorage).filter(k=>(k.includes(NAMA_TOKO)||k==='cabang_aktif')&&!/^(produk|versiData)_/.test(k)));
+  console.log('keluar akun -> sisa data usaha di HP:',sisa,'| layar login:',await p.isVisible('#layarLogin'));
   await p.evaluate(()=>{halaman='absen';render();});await p.waitForTimeout(400);await p.screenshot({path:path.join(__dirname,'tmp-absen.png')});
   await b.close();
 })().catch(e=>{console.error(e);process.exit(1)});

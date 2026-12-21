@@ -82,5 +82,7 @@ Apps Script (script.google.com, login pakai **Gmail usaha yang sama** dengan Fir
 - **Kuota gratis Spark** per hari: 50 rb baca, 20 rb tulis, 1 GiB data. Cukup untuk usaha kecil 1-5 outlet. Foto absen paling makan tempat, makanya dihapus otomatis setelah 30 hari (nama, jam, lokasi, hasil closing tetap ada).
 - **Transaksi ga pernah dihapus** (sesuai aturan). Kalau suatu saat mendekati 1 GiB, baru dipikirkan arsip.
 - **Peran:** kasir bisa jualan, batal (wajib alasan, ga bisa dibalikin), absen (wajib foto), catat pengeluaran, update stok. Kasir **ga bisa** ganti PIN/QRIS/tujuan notif, ubah harga, hapus absen/pengeluaran, atau hapus transaksi. Owner juga ga bisa hapus transaksi.
-- **PIN owner** masih bisa dibaca HP yang sudah login (tapi ga bisa diganti kasir). Jadi PIN = kunci layar. Pengaman data yang asli = login + peran di `akses`.
+- **PIN** disimpan dalam bentuk acak (hash), jadi ga kelihatan angkanya walau dibuka lewat laptop, dan kasir ga bisa ganti. Tapi PIN 4-8 angka tetap bisa ditebak pakai program kalau orangnya niat, jadi PIN = kunci layar. Pengaman data yang asli = login + peran di `akses`.
+- **Absen offline:** absen waktu HP ga ada internet dikasih tanda "Absen offline". Kalau datanya baru masuk server ≥15 menit setelah jam yang tercatat, owner dapat notif "absen baru masuk ... menit kemudian" (bisa karena sinyal, bisa karena jam HP dimundurin). Sampaikan ke owner: ini tanda buat dicek, bukan bukti curang.
+- **Keluar akun** di HP ikut menghapus data usaha di HP itu (data di cloud aman). Kalau masih ada data yang belum terkirim, aplikasi ngasih peringatan dulu.
 - Login di HP kasir cuma **sekali**. Kalau HP ganti / data browser dihapus, login ulang.

@@ -135,6 +135,7 @@ def template(src):
                 "    }else if(snap.empty&&produk.length){\n", "migrasi cuma owner")
     # HP kasir tanpa PIN tetap lihat menu Pengaturan (biar tombol keluar akun kelihatan)
     src = ganti(src, "  if(!KONFIG.pin){bukaPengaturanOwner();return;}", "  if(!KONFIG.pin&&PERAN===\"owner\"){bukaPengaturanOwner();return;}", "menu pengaturan kasir")
+    src = tambal_pin_dan_absen(src)
     # Tombol keluar akun di menu Pengaturan
     src = ganti(src, 'onclick="bersihkanMemoriHP()">\\u{1F9F9} Bersihkan memori HP</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);\n}\nfunction bukaPengaturanOwner(){',
                 'onclick="bersihkanMemoriHP()">\\u{1F9F9} Bersihkan memori HP</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal();keluarAkun()">\\u{1F6AA} Keluar akun (${esc(emailLogin())} \\u00B7 ${PERAN})</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);\n}\nfunction bukaPengaturanOwner(){',
@@ -152,6 +153,52 @@ const PRODUK_AWAL=[
   {"nama":"Menu 2","kategori":"Minuman","harga":12000,"modal":6000,"stok":100,"minStok":20,"ikon":"\U0001F9CB","foto":null},
   {"nama":"Menu 3","kategori":"Makanan","harga":15000,"modal":8000,"stok":50,"minStok":10,"ikon":"\U0001F35E","foto":null}
 ];"""
+
+
+PIN_CABANG_LAMA = """function simpanPinCabang(){
+  const mapMasuk={},mapOwner={};
+  for(const kode of Object.keys(CABANG)){
+    const a=(document.getElementById("pinCb_"+kode).value||"").trim();
+    const b=(document.getElementById("pinOw_"+kode).value||"").trim();
+    if(a){ if(!/^\\d{4,8}$/.test(a)){alert("PIN masuk "+CABANG[kode].nama+" harus 4-8 digit angka");return;} mapMasuk[kode]=a; }
+    if(b){ if(!/^\\d{4,8}$/.test(b)){alert("PIN Produk & Laporan "+CABANG[kode].nama+" harus 4-8 digit angka");return;} mapOwner[kode]=b; }
+  }"""
+PIN_CABANG_BARU = """async function simpanPinCabang(){
+  const lamaM=KONFIG.pinCabang||{},lamaO=KONFIG.pinOwner||{},mapMasuk={},mapOwner={};
+  for(const kode of Object.keys(CABANG)){
+    const a=(document.getElementById("pinCb_"+kode).value||"").trim();
+    const b=(document.getElementById("pinOw_"+kode).value||"").trim();
+    if(a&&a!=="0"&&!/^\\d{4,8}$/.test(a)){alert("PIN masuk "+CABANG[kode].nama+" harus 4-8 digit angka (0 = hapus)");return;}
+    if(b&&b!=="0"&&!/^\\d{4,8}$/.test(b)){alert("PIN Produk & Laporan "+CABANG[kode].nama+" harus 4-8 digit angka (0 = hapus)");return;}
+    if(a==="0"){}else if(a)mapMasuk[kode]=await hashPin(a);else if(lamaM[kode])mapMasuk[kode]=lamaM[kode];
+    if(b==="0"){}else if(b)mapOwner[kode]=await hashPin(b);else if(lamaO[kode])mapOwner[kode]=lamaO[kode];
+  }"""
+
+
+def tambal_pin_dan_absen(src):
+    """PIN disimpan sebagai hash + absen offline dikasih tanda (temuan QA 21 Des S1 & S2)."""
+    src = ganti(src, 'function cekMaster(){\n  const el=document.getElementById("pinMst");if(!el)return;\n  if(el.value===KONFIG.pin){',
+                'async function cekMaster(){\n  const el=document.getElementById("pinMst");if(!el)return;\n  if(await cocokPin(el.value,KONFIG.pin)){', "hash cekMaster")
+    src = ganti(src, "function cekPinCabang(){", "async function cekPinCabang(){", "hash cekPinCabang async")
+    src = ganti(src, "  if(el.value===benar||(KONFIG.pin&&el.value===KONFIG.pin)){",
+                "  if(await cocokPin(el.value,benar)||(KONFIG.pin&&await cocokPin(el.value,KONFIG.pin))){", "hash cekPinCabang")
+    src = ganti(src, 'function cekPin(){\n  const el=document.getElementById("pinInput");if(!el)return;\n  if(el.value===pinOwnerCabang()||(KONFIG.pin&&el.value===KONFIG.pin)){',
+                'async function cekPin(){\n  const el=document.getElementById("pinInput");if(!el)return;\n  if(await cocokPin(el.value,pinOwnerCabang())||(KONFIG.pin&&await cocokPin(el.value,KONFIG.pin))){', "hash cekPin")
+    src = ganti(src, "function simpanPinBaru(ada){", "async function simpanPinBaru(ada){", "hash simpanPinBaru async")
+    src = ganti(src, 'if(ada&&document.getElementById("pinLama").value!==KONFIG.pin){',
+                'if(ada&&!(await cocokPin(document.getElementById("pinLama").value,KONFIG.pin))){', "hash pin lama")
+    src = ganti(src, "  KONFIG.pin=baru;simpanKonfig();", "  KONFIG.pin=await hashPin(baru);simpanKonfig();", "hash pin baru")
+    src = ganti(src, 'id="pinCb_${kode}" value="${(KONFIG.pinCabang||{})[kode]||""}" placeholder="kosong"',
+                'id="pinCb_${kode}" value="" placeholder="${(KONFIG.pinCabang||{})[kode]?"\\u2022\\u2022\\u2022\\u2022":"kosong"}"', "hash input pinCb")
+    src = ganti(src, 'id="pinOw_${kode}" value="${(KONFIG.pinOwner||{})[kode]||""}" placeholder="ikut utama"',
+                'id="pinOw_${kode}" value="" placeholder="${(KONFIG.pinOwner||{})[kode]?"\\u2022\\u2022\\u2022\\u2022":"ikut utama"}"', "hash input pinOw")
+    src = ganti(src, "Tiap cabang bisa punya PIN sendiri. Kosongkan kalau tidak dipakai.",
+                "Tiap cabang bisa punya PIN sendiri. \\u2022\\u2022\\u2022\\u2022 = sudah ada PIN. Biarkan kosong = tidak diubah, ketik 0 = hapus PIN.",
+                "hash keterangan pin cabang")
+    src = ganti(src, PIN_CABANG_LAMA, PIN_CABANG_BARU, "hash simpanPinCabang")
+    # Absen waktu HP offline: kasih tanda. Apps Script juga bandingin jam absen dengan jam data masuk server.
+    src = ganti(src, "  const flag=[],kirim=[];\n", '  const flag=[],kirim=[];\n  if(!navigator.onLine)flag.push("Absen offline");\n', "tanda absen offline")
+    return src
 
 
 LOGIN_JS = r'''
@@ -215,9 +262,36 @@ async function masukAkun(){
     b.disabled=false;b.textContent="Masuk";
   }
 }
-function keluarAkun(){
-  if(!confirm("Keluar dari akun di HP ini?\nNanti harus login lagi pakai email & password."))return;
-  stopSync();localStorage.removeItem("peran_login_"+NAMA_TOKO);PERAN="kasir";firebase.auth().signOut();
+/* Keluar akun = hapus juga semua data usaha ini dari HP (biar HP yang dipinjam/dijual ga nyimpen data).
+   Data di cloud aman. Kalau masih ada data yang belum terkirim (offline), dikasih peringatan dulu. */
+async function keluarAkun(){
+  if(!confirm("Keluar dari akun di HP ini?\n\nSemua data usaha di HP ini ikut dihapus (data di cloud aman).\nNanti harus login lagi pakai email & password."))return;
+  const terkirim=await Promise.race([db.waitForPendingWrites().then(()=>true),new Promise(r=>setTimeout(()=>r(false),8000))]);
+  if(!terkirim&&!confirm("\u26A0\uFE0F Masih ada data yang BELUM terkirim ke cloud (HP offline?).\nKalau keluar sekarang, data itu HILANG.\n\nSambungkan internet dulu (disarankan), atau tetap keluar?"))return;
+  stopSync();
+  try{await firebase.auth().signOut();}catch(e){}
+  for(let i=localStorage.length-1;i>=0;i--){const kk=localStorage.key(i);
+    if(kk&&(kk.includes(NAMA_TOKO)||kk==="cabang_aktif"||kk==="migrasi_cabang_v1"||kk.startsWith("absen_nama_")||kk.startsWith("pinok_")))localStorage.removeItem(kk);}
+  try{await db.terminate();await db.clearPersistence();}catch(e){console.warn("hapus cache cloud",e);}
+  location.reload();
+}
+
+/* PIN disimpan sebagai "h1$salt$hash" (PBKDF2-SHA256), bukan angka asli. PIN lama (angka biasa)
+   tetap bisa dipakai sampai diganti. Jujur: PIN 4-8 angka tetap bisa ditebak pakai program kalau
+   orangnya niat. Hash bikin PIN ga kelihatan langsung; pengaman data yang asli tetap login + peran. */
+const PIN_ITER=50000;
+const keHex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+async function hashPin(pin,salt){
+  salt=salt||keHex(crypto.getRandomValues(new Uint8Array(8)));
+  const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(String(pin)),"PBKDF2",false,["deriveBits"]);
+  const b=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:PIN_ITER,hash:"SHA-256"},k,256);
+  return "h1$"+salt+"$"+keHex(b);
+}
+async function cocokPin(input,simpan){
+  if(!simpan||!input)return false;
+  simpan=String(simpan);
+  if(!simpan.startsWith("h1$"))return input===simpan;
+  return (await hashPin(input,simpan.split("$")[1]))===simpan;
 }
 '''
 

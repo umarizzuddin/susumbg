@@ -439,9 +439,9 @@ function kunciMaster(f){
     <div class="row2" style="margin-top:6px"><button class="btn btn-g" onclick="tutupModal()">Batal</button><button class="btn btn-h" onclick="cekMaster()">Buka</button></div></div>`);
   setTimeout(()=>{const el=document.getElementById("pinMst");if(el){el.focus();el.onkeydown=e=>{if(e.key==="Enter")cekMaster();};}},60);
 }
-function cekMaster(){
+async function cekMaster(){
   const el=document.getElementById("pinMst");if(!el)return;
-  if(el.value===KONFIG.pin){const f=window.__mstSukses;window.__mstSukses=null;f&&f();}
+  if(await cocokPin(el.value,KONFIG.pin)){const f=window.__mstSukses;window.__mstSukses=null;f&&f();}
   else{document.getElementById("pinMstErr").textContent="PIN salah";el.value="";el.focus();}
 }
 function kelolaCabang(){kunciMaster(gambarKelolaCabang);}
@@ -501,11 +501,11 @@ function mintaPinCabang(kode,onSukses){
   </div>`);
   setTimeout(()=>{const el=document.getElementById("pinCbInput");if(el){el.focus();el.onkeydown=e=>{if(e.key==="Enter")cekPinCabang();};}},60);
 }
-function cekPinCabang(){
+async function cekPinCabang(){
   const el=document.getElementById("pinCbInput");if(!el)return;
   const kode=window.__pinCabangTarget;
   const benar=(KONFIG.pinCabang||{})[kode];
-  if(el.value===benar||(KONFIG.pin&&el.value===KONFIG.pin)){
+  if(await cocokPin(el.value,benar)||(KONFIG.pin&&await cocokPin(el.value,KONFIG.pin))){
     tutupModal();const f=window.__pinCabangSukses;window.__pinCabangSukses=null;f&&f();
   }else{document.getElementById("pinCbErr").textContent="PIN salah, coba lagi";el.value="";el.focus();}
 }
@@ -532,9 +532,9 @@ function mintaPin(onSukses){
   </div>`);
   setTimeout(()=>{const el=document.getElementById("pinInput");if(el){el.focus();el.onkeydown=e=>{if(e.key==="Enter")cekPin();};}},60);
 }
-function cekPin(){
+async function cekPin(){
   const el=document.getElementById("pinInput");if(!el)return;
-  if(el.value===pinOwnerCabang()||(KONFIG.pin&&el.value===KONFIG.pin)){tutupModal();const f=window.__pinSukses;window.__pinSukses=null;f&&f();}
+  if(await cocokPin(el.value,pinOwnerCabang())||(KONFIG.pin&&await cocokPin(el.value,KONFIG.pin))){tutupModal();const f=window.__pinSukses;window.__pinSukses=null;f&&f();}
   else{document.getElementById("pinErr").textContent="PIN salah, coba lagi";el.value="";el.focus();}
 }
 function bukaPengaturan(){
@@ -557,13 +557,13 @@ function bukaPengaturanOwner(){if(!bolehOwner())return;
     ${ada?`<button class="btn" style="margin-top:8px;width:100%;color:#ef4444;background:#fee2e2" onclick="hapusPin()">Nonaktifkan PIN</button>`:""}
     <div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
     <b style="font-size:14px">\u{1F511} PIN per cabang</b>
-    <div style="font-size:12px;color:#64748b;margin:4px 0 10px">Tiap cabang bisa punya PIN sendiri. Kosongkan kalau tidak dipakai.</div>
+    <div style="font-size:12px;color:#64748b;margin:4px 0 10px">Tiap cabang bisa punya PIN sendiri. \u2022\u2022\u2022\u2022 = sudah ada PIN. Biarkan kosong = tidak diubah, ketik 0 = hapus PIN.</div>
     <div style="display:flex;gap:8px;font-size:11px;color:#94a3b8;padding:0 0 5px;border-bottom:1px solid #f1f5f9">
       <span style="flex:1.3">Cabang</span><span style="flex:1;text-align:center">Masuk cabang</span><span style="flex:1;text-align:center">Produk & Laporan</span></div>
     ${Object.entries(CABANG).map(([kode,c])=>`<div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #f8fafc">
       <span style="flex:1.3;font-size:13px">${c.nama}</span>
-      <input type="text" inputmode="numeric" maxlength="8" id="pinCb_${kode}" value="${(KONFIG.pinCabang||{})[kode]||""}" placeholder="kosong" style="flex:1;width:0;padding:6px 4px;text-align:center;font-size:13px">
-      <input type="text" inputmode="numeric" maxlength="8" id="pinOw_${kode}" value="${(KONFIG.pinOwner||{})[kode]||""}" placeholder="ikut utama" style="flex:1;width:0;padding:6px 4px;text-align:center;font-size:13px">
+      <input type="text" inputmode="numeric" maxlength="8" id="pinCb_${kode}" value="" placeholder="${(KONFIG.pinCabang||{})[kode]?"\u2022\u2022\u2022\u2022":"kosong"}" style="flex:1;width:0;padding:6px 4px;text-align:center;font-size:13px">
+      <input type="text" inputmode="numeric" maxlength="8" id="pinOw_${kode}" value="" placeholder="${(KONFIG.pinOwner||{})[kode]?"\u2022\u2022\u2022\u2022":"ikut utama"}" style="flex:1;width:0;padding:6px 4px;text-align:center;font-size:13px">
     </div>`).join("")}
     <div style="font-size:11px;color:#94a3b8;margin-top:8px">
       \u2022 <b>Masuk cabang</b>: dibutuhkan saat menekan nama cabang di pojok kiri atas untuk pindah ke cabang itu.<br>
@@ -598,13 +598,15 @@ function simpanWA(){
     if(v&&v.length<9){alert("No. WA "+CABANG[kd].nama+" kurang lengkap");return;} if(v)m[kd]=v;}
   KONFIG.waCabang=m;simpanKonfig();alert("\u2705 No. WA tersimpan di semua HP.");
 }
-function simpanPinCabang(){
-  const mapMasuk={},mapOwner={};
+async function simpanPinCabang(){
+  const lamaM=KONFIG.pinCabang||{},lamaO=KONFIG.pinOwner||{},mapMasuk={},mapOwner={};
   for(const kode of Object.keys(CABANG)){
     const a=(document.getElementById("pinCb_"+kode).value||"").trim();
     const b=(document.getElementById("pinOw_"+kode).value||"").trim();
-    if(a){ if(!/^\d{4,8}$/.test(a)){alert("PIN masuk "+CABANG[kode].nama+" harus 4-8 digit angka");return;} mapMasuk[kode]=a; }
-    if(b){ if(!/^\d{4,8}$/.test(b)){alert("PIN Produk & Laporan "+CABANG[kode].nama+" harus 4-8 digit angka");return;} mapOwner[kode]=b; }
+    if(a&&a!=="0"&&!/^\d{4,8}$/.test(a)){alert("PIN masuk "+CABANG[kode].nama+" harus 4-8 digit angka (0 = hapus)");return;}
+    if(b&&b!=="0"&&!/^\d{4,8}$/.test(b)){alert("PIN Produk & Laporan "+CABANG[kode].nama+" harus 4-8 digit angka (0 = hapus)");return;}
+    if(a==="0"){}else if(a)mapMasuk[kode]=await hashPin(a);else if(lamaM[kode])mapMasuk[kode]=lamaM[kode];
+    if(b==="0"){}else if(b)mapOwner[kode]=await hashPin(b);else if(lamaO[kode])mapOwner[kode]=lamaO[kode];
   }
   KONFIG.pinCabang=mapMasuk;KONFIG.pinOwner=mapOwner;simpanKonfig();
   alert("\u2705 PIN cabang tersimpan & aktif di semua device.");
@@ -646,13 +648,13 @@ function tunjukkanQR(){
     <button class="btn btn-h" style="margin-top:12px" onclick="tutupModal()">Selesai</button>
   </div>`);
 }
-function simpanPinBaru(ada){
+async function simpanPinBaru(ada){
   const err=document.getElementById("pinSetErr");
-  if(ada&&document.getElementById("pinLama").value!==KONFIG.pin){err.textContent="PIN lama salah";return;}
+  if(ada&&!(await cocokPin(document.getElementById("pinLama").value,KONFIG.pin))){err.textContent="PIN lama salah";return;}
   const baru=document.getElementById("pinBaru").value,ulang=document.getElementById("pinUlang").value;
   if(!/^\d{4,8}$/.test(baru)){err.textContent="PIN harus 4-8 digit angka";return;}
   if(baru!==ulang){err.textContent="Konfirmasi PIN tidak sama";return;}
-  KONFIG.pin=baru;simpanKonfig();tutupModal();alert("\u2705 PIN berhasil disimpan & aktif di semua device.");
+  KONFIG.pin=await hashPin(baru);simpanKonfig();tutupModal();alert("\u2705 PIN berhasil disimpan & aktif di semua device.");
 }
 function hapusPin(){
   if(!confirm("Yakin nonaktifkan PIN? Produk & Laporan jadi bisa dibuka siapa saja tanpa PIN."))return;
@@ -1396,6 +1398,7 @@ function jepretAbsen(){
   if(!shiftHariIni(absenTipe)){shift=bacaShift(absenTipe);if(shift===false)return;}
   const now=new Date(),j=jadwalCB(),a=cfgAnti(),m=menitBisnis(now,j),ij=infoJadwal(j);
   const flag=[],kirim=[];
+  if(!navigator.onLine)flag.push("Absen offline");
   if(j.pantau){
     if(absenTipe==="opening"){const tl=m-ij.buka;
       if(tl>Number(a.telat)){flag.push("Telat "+tl+" mnt");kirim.push(["telat","\u23F0 OPENING TELAT "+tl+" MENIT\n"+nama+" absen opening jam "+jamStr(now)+" (jadwal "+j.buka+")"]);}}
@@ -1964,9 +1967,36 @@ async function masukAkun(){
     b.disabled=false;b.textContent="Masuk";
   }
 }
-function keluarAkun(){
-  if(!confirm("Keluar dari akun di HP ini?\nNanti harus login lagi pakai email & password."))return;
-  stopSync();localStorage.removeItem("peran_login_"+NAMA_TOKO);PERAN="kasir";firebase.auth().signOut();
+/* Keluar akun = hapus juga semua data usaha ini dari HP (biar HP yang dipinjam/dijual ga nyimpen data).
+   Data di cloud aman. Kalau masih ada data yang belum terkirim (offline), dikasih peringatan dulu. */
+async function keluarAkun(){
+  if(!confirm("Keluar dari akun di HP ini?\n\nSemua data usaha di HP ini ikut dihapus (data di cloud aman).\nNanti harus login lagi pakai email & password."))return;
+  const terkirim=await Promise.race([db.waitForPendingWrites().then(()=>true),new Promise(r=>setTimeout(()=>r(false),8000))]);
+  if(!terkirim&&!confirm("\u26A0\uFE0F Masih ada data yang BELUM terkirim ke cloud (HP offline?).\nKalau keluar sekarang, data itu HILANG.\n\nSambungkan internet dulu (disarankan), atau tetap keluar?"))return;
+  stopSync();
+  try{await firebase.auth().signOut();}catch(e){}
+  for(let i=localStorage.length-1;i>=0;i--){const kk=localStorage.key(i);
+    if(kk&&(kk.includes(NAMA_TOKO)||kk==="cabang_aktif"||kk==="migrasi_cabang_v1"||kk.startsWith("absen_nama_")||kk.startsWith("pinok_")))localStorage.removeItem(kk);}
+  try{await db.terminate();await db.clearPersistence();}catch(e){console.warn("hapus cache cloud",e);}
+  location.reload();
+}
+
+/* PIN disimpan sebagai "h1$salt$hash" (PBKDF2-SHA256), bukan angka asli. PIN lama (angka biasa)
+   tetap bisa dipakai sampai diganti. Jujur: PIN 4-8 angka tetap bisa ditebak pakai program kalau
+   orangnya niat. Hash bikin PIN ga kelihatan langsung; pengaman data yang asli tetap login + peran. */
+const PIN_ITER=50000;
+const keHex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
+async function hashPin(pin,salt){
+  salt=salt||keHex(crypto.getRandomValues(new Uint8Array(8)));
+  const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(String(pin)),"PBKDF2",false,["deriveBits"]);
+  const b=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:PIN_ITER,hash:"SHA-256"},k,256);
+  return "h1$"+salt+"$"+keHex(b);
+}
+async function cocokPin(input,simpan){
+  if(!simpan||!input)return false;
+  simpan=String(simpan);
+  if(!simpan.startsWith("h1$"))return input===simpan;
+  return (await hashPin(input,simpan.split("$")[1]))===simpan;
 }
 </script>
 </body>

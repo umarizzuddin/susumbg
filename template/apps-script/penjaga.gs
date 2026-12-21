@@ -25,7 +25,7 @@ const API_KEY    = "ISI_API_KEY";      // apiKey di index.html (cuma dipakai bua
 const NAMA_USAHA = "Nama Usaha";
 const HARI_SIMPAN_FOTO = 30;           // foto absen lebih tua dari ini dihapus otomatis
 const TZ = "Asia/Jakarta";
-const VERSI_APP = "3.1";
+const VERSI_APP = "3.2";
 // Cabang bawaan: SAMAKAN dengan CABANG_DASAR di index.html (template: cuma c1).
 // Cabang yang ditambah owner lewat app (Kelola Cabang) otomatis ikut dipantau, ga perlu diubah di sini.
 const CABANG_DASAR = ["c1"];
@@ -128,6 +128,16 @@ function cekSemua() {
       const abs = query(cb, "absen", ["tipe", "waktu", "nama", "versi", "shift", "hasil"], awal.toISOString()).filter(dlmHari);
       const op = abs.filter(a => a.tipe === "opening").sort((a, b) => new Date(a.waktu) - new Date(b.waktu));
       const cl = abs.filter(a => a.tipe === "closing").sort((a, b) => new Date(a.waktu) - new Date(b.waktu));
+
+      // Absen yang jamnya jauh lebih awal dari jam masuk server (>= 15 menit):
+      // bisa karena HP memang offline, atau jam HP dimundurin biar ga ketahuan telat. Owner yang cek.
+      abs.forEach(a => {
+        const telatMasuk = (new Date(a._dibuat) - new Date(a.waktu)) / 60000;
+        if (a._dibuat && telatMasuk >= 15)
+          kirim("offline-" + a._id, "jam", "🕒 ABSEN " + String(a.tipe).toUpperCase() + " BARU MASUK " + Math.round(telatMasuk) + " MENIT KEMUDIAN\n" +
+            a.nama + " tercatat absen jam " + jam(a.waktu) + ", tapi datanya baru sampai server jam " + jam(a._dibuat) +
+            ".\nKalau di outlet ada sinyal, kemungkinan jam HP diubah biar ga ketahuan telat. Cek CCTV / tanya langsung.");
+      });
 
       // Belum opening
       if (!op.length && m > ij.buka + Number(anti.telat) && m < ij.tutup)
@@ -304,7 +314,9 @@ function query(cb, koleksi, kolom, sejakISO, terbaru) {
   const r = UrlFetchApp.fetch(BASE + "/toko/" + cb + ":runQuery",
     { method: "post", headers: auth(), contentType: "application/json", payload: JSON.stringify(body), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error("Query " + koleksi + " gagal: " + r.getContentText());
-  return JSON.parse(r.getContentText()).filter(x => x.document).map(x => objek(x.document.fields));
+  // _dibuat = jam SERVER waktu dokumen masuk, _id = id dokumen (dipakai cek absen offline)
+  return JSON.parse(r.getContentText()).filter(x => x.document).map(x =>
+    Object.assign(objek(x.document.fields), { _dibuat: x.document.createTime, _id: x.document.name.split("/").pop() }));
 }
 
 /* Bikin dokumen alert dengan ID tetap. Sudah ada (dikirim app / run sebelumnya) → false, ga kirim dobel. */
