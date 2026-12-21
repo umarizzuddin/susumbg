@@ -1190,6 +1190,7 @@ function viewLaporan(){
   </div>`:""}
   <div class="stat">${stat("Pemasukan",rp(pemasukan))}${stat("Modal (HPP)",rp(pemasukan-laba))}${stat("Laba kotor",rp(laba))}${stat("Transaksi",f.length)}</div>
   ${htmlBanding(rentang)}
+  ${htmlTombolMingguan()}
   ${htmlKontrol(rentang)}
   <div class="card"><b style="font-size:14px">Ringkasan laba bersih</b>
     <div class="baris"><span>Laba kotor (jualan)</span><b>${rp(laba)}</b></div>
@@ -1433,7 +1434,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.6";
+const APP_VERSI="2.7";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1692,7 +1693,7 @@ function cekJamServer(e){
 }
 
 /* ---------- Panel kontrol di Laporan ---------- */
-const IKON_ALERT={batal:"❌",diskon:"\u{1F4B8}",gratis:"\u{1F381}",absen:"⛔",telat:"⏰",closing:"\u{1F4CA}",lokasi:"\u{1F4CD}",sepi:"⚠️",jam:"\u{1F552}",keluar:"\u{1F4B8}",hapus:"\u{1F5D1}️",tes:"✅"};
+const IKON_ALERT={mingguan:"\u{1F4CA}",batal:"❌",diskon:"\u{1F4B8}",gratis:"\u{1F381}",absen:"⛔",telat:"⏰",closing:"\u{1F4CA}",lokasi:"\u{1F4CD}",sepi:"⚠️",jam:"\u{1F552}",keluar:"\u{1F4B8}",hapus:"\u{1F5D1}️",tes:"✅"};
 function htmlKontrol(rentang){
   const al=alertList.filter(x=>dalamRentang(x.waktu,rentang));
   const closings=absen.filter(x=>x.tipe==="closing"&&x.hasil&&dalamRentang(x.waktu,rentang)).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));
@@ -2081,6 +2082,134 @@ function htmlRekapAbsen(rentang){
       ${tanpaCl.length?`<div style="font-size:12px;color:#b45309;margin-top:2px">\u26A0\uFE0F Opening tapi tidak closing: ${fmt(tanpaCl.sort())}</div>`:""}
     </div>`;}).join(""):`<div class="kosong">Belum ada absen di rentang ini</div>`}
   </div>`;
+}
+
+/* ==================== v2.7: LAPORAN MINGGUAN OTOMATIS KE GRUP DIREKSI ====================
+   Tiap Senin mulai jam 08.00: HP mana pun yang lagi buka app menyusun laporan minggu lalu
+   (Senin-Minggu) untuk SEMUA cabang, lalu kirim sekali ke grup lewat relay Apps Script.
+   Anti dobel: dokumen toko/c1/alert/mingguan-<tanggal Senin minggu lalu>. */
+const HARI_ID=["Minggu","Senin","Selasa","Rabu","Kamis","Jumat","Sabtu"];
+function seninIni(d){const x=new Date(d||Date.now());x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x;}
+const panah=p=>p==null?"":(p>=0?" \u25B2"+p+"%":" \u25BC"+Math.abs(p)+"%");
+function kirimTeksWA(teks){
+  const a=cfgAnti();
+  if(a.relay){return fetch(a.relay,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({pesan:teks})}).catch(e=>console.warn("relay",e));}
+  kirimWAOwner(teks);return Promise.resolve();
+}
+async function hitungMingguan(akhir){
+  akhir=akhir||seninIni();const mulai=new Date(akhir);mulai.setDate(mulai.getDate()-7);
+  const sIso=mulai.toISOString(),eIso=akhir.toISOString(),uk=ukuranInfo(),hasil=[];
+  for(const [kd,c] of Object.entries(CABANG)){
+    const base=db.collection("toko").doc(kd);
+    const [ts,as,ks]=await Promise.all([
+      base.collection("transaksi").where("waktu",">=",sIso).where("waktu","<",eIso).get(),
+      base.collection("absen").where("waktu",">=",sIso).where("waktu","<",eIso).get(),
+      base.collection("pengeluaran").where("waktu",">=",sIso).where("waktu","<",eIso).get()]);
+    const trx=ts.docs.map(d=>d.data()),abs=as.docs.map(d=>{const a=d.data();delete a.foto;return a;}),kel=ks.docs.map(d=>d.data());
+    const sah=trx.filter(t=>!t.batal),batal=trx.filter(t=>t.batal);
+    const omzet=sah.reduce((s,t)=>s+t.total,0),laba=sah.reduce((s,t)=>s+(t.laba||0),0),keluar=kel.reduce((s,e)=>s+(e.total||0),0);
+    const on=sah.filter(t=>METODE_ONLINE.includes(t.metode)).reduce((s,t)=>s+t.total,0);
+    const cup={};uk.forEach(u=>cup[u.nama]=0);sah.forEach(t=>t.items.forEach(x=>{if(cup[x.ukuran]!=null)cup[x.ukuran]+=x.qty;}));
+    const qty={};sah.forEach(t=>t.items.forEach(x=>qty[x.nama]=(qty[x.nama]||0)+x.qty));
+    const laris=Object.entries(qty).sort((a,b)=>b[1]-a[1]).slice(0,3);
+    const jarang=produk.filter(p=>p.aktif!==false&&!laris.some(l=>l[0]===p.nama)).map(p=>[p.nama,qty[p.nama]||0]).sort((a,b)=>a[1]-b[1]).slice(0,3);
+    const hari=[];for(let i=0;i<7;i++){const d=new Date(mulai);d.setDate(d.getDate()+i);hari.push(tglStr(d));}
+    const perHari={};hari.forEach(h=>perHari[h]=0);sah.forEach(t=>{const h=tglStr(new Date(t.waktu));if(perHari[h]!=null)perHari[h]+=t.total;});
+    const urutH=[...hari].sort((a,b)=>perHari[b]-perHari[a]);
+    const tgt=targetCB(kd),hariTgt=tgt?hari.filter(h=>perHari[h]>=tgt).length:null;
+    const opH=new Set(abs.filter(a=>a.tipe==="opening").map(a=>tglStr(new Date(a.waktu))));
+    const tanpaOp=hari.filter(h=>!opH.has(h)&&new Date(h+"T12:00:00")<new Date());
+    const cls=abs.filter(a=>a.tipe==="closing"&&a.hasil),clsH=new Set(cls.map(a=>tglStr(new Date(a.waktu))));
+    const telat={};abs.forEach(a=>(a.flag||[]).forEach(f=>{if(/^Telat/.test(f)){const n=String(a.nama||"-").trim();telat[n]=(telat[n]||0)+1;}}));
+    hasil.push({kd,nama:c.nama,omzet,n:sah.length,avg:sah.length?Math.round(omzet/sah.length):0,laba,keluar,on:omzet?Math.round(on/omzet*100):0,cup,laris,jarang,
+      hariTop:urutH[0],hariLow:urutH[urutH.length-1],perHari,tgt,hariTgt,tanpaOp,closingHari:clsH.size,
+      selKas:cls.reduce((s,a)=>s+(a.hasil.selisihKas||0),0),temuan:cls.reduce((s,a)=>s+((a.hasil.flags||[]).length),0),telat,
+      batal:batal.length,nBatal:batal.reduce((s,t)=>s+t.total,0),gratis:sah.filter(t=>t.gratis).length,diskon:sah.filter(t=>t.diskonNom||t.diskonPersen).length});
+  }
+  return {mulai,akhir,hasil};
+}
+function susunMingguan(lap,lalu){
+  const sampai=new Date(lap.akhir.getTime()-86400000);
+  const label=lap.mulai.toLocaleDateString("id-ID",{day:"numeric",month:"short"})+" \u2013 "+sampai.toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"});
+  const pct=(kd,v)=>lalu&&lalu[kd]?Math.round((v-lalu[kd])/lalu[kd]*100):null;
+  const uk=ukuranInfo(),rk=[...lap.hasil].sort((a,b)=>b.omzet-a.omzet);
+  const tot=rk.reduce((s,h)=>s+h.omzet,0),totN=rk.reduce((s,h)=>s+h.n,0),totLB=rk.reduce((s,h)=>s+h.laba-h.keluar,0);
+  const totLalu=lalu?Object.values(lalu).reduce((s,v)=>s+v,0):0;
+  const perhatian=[];
+  rk.forEach(h=>{if(h.selKas<0)perhatian.push(h.nama+": kas kurang "+rp(Math.abs(h.selKas)));
+    if(h.tanpaOp.length)perhatian.push(h.nama+": "+h.tanpaOp.length+" hari tanpa absen opening");
+    if(h.closingHari<7-h.tanpaOp.length)perhatian.push(h.nama+": closing cuma "+h.closingHari+" hari");
+    if(h.tgt&&h.hariTgt<4)perhatian.push(h.nama+": target cuma tercapai "+h.hariTgt+"/7 hari");
+    if(h.batal>=5)perhatian.push(h.nama+": "+h.batal+" transaksi dibatalkan");});
+  const ringkas=["\u{1F4CA} *LAPORAN MINGGUAN SUSU RAKYAT*",label,"","\u{1F3C6} *Ranking omzet*"]
+    .concat(rk.map((h,i)=>(i+1)+". "+h.nama+" \u2014 "+rp(h.omzet)+panah(pct(h.kd,h.omzet))))
+    .concat(["","*Total: "+rp(tot)+"* ("+totN+" trx)"+(totLalu?panah(Math.round((tot-totLalu)/totLalu*100))+" vs minggu lalu":""),"Laba bersih semua cabang: "+(totLB<0?"\u2212":"")+rp(Math.abs(totLB)),"",
+      perhatian.length?"\u26A0\uFE0F *Perlu perhatian:*\n"+perhatian.map(x=>"\u2022 "+x).join("\n"):"\u2705 Semua cabang aman minggu ini.","","_Rincian per cabang menyusul di pesan berikut._"]).join("\n");
+  const detail=rk.map(h=>{const tl=Object.entries(h.telat).sort((a,b)=>b[1]-a[1]);return [
+    "\u{1F3EA} *"+h.nama+"* \u00B7 "+label,
+    "\u{1F4B0} Omzet "+rp(h.omzet)+" ("+h.n+" trx, rata2 "+rp(h.avg)+")"+panah(pct(h.kd,h.omzet)),
+    "\u{1F4C8} Laba kotor "+rp(h.laba)+" \u2212 pengeluaran "+rp(h.keluar)+" = *"+(h.laba-h.keluar<0?"\u2212":"")+rp(Math.abs(h.laba-h.keluar))+"*",
+    h.tgt?"\u{1F3AF} Target "+rp(h.tgt)+"/hari tercapai "+h.hariTgt+"/7 hari":null,
+    "\u{1F6F5} Online "+h.on+"% \u00B7 \u{1F964} "+uk.map(u=>u.nama+" ("+u.ket+") "+h.cup[u.nama]).join(" \u00B7 "),
+    "\u{1F51D} Terlaris: "+(h.laris.map(x=>x[0]+" ("+x[1]+")").join(", ")||"-"),
+    "\u{1F53B} Jarang laku: "+(h.jarang.map(x=>x[0]+" ("+x[1]+")").join(", ")||"-"),
+    h.omzet?"\u{1F4C5} Hari terbaik "+HARI_ID[new Date(h.hariTop+"T12:00:00").getDay()]+" ("+rp(h.perHari[h.hariTop])+") \u00B7 terlemah "+HARI_ID[new Date(h.hariLow+"T12:00:00").getDay()]+" ("+rp(h.perHari[h.hariLow])+")":null,
+    "\u{1F9FE} Closing "+h.closingHari+"/7 hari \u00B7 selisih kas "+(h.selKas>=0?"+":"\u2212")+rp(Math.abs(h.selKas))+" \u00B7 temuan "+h.temuan,
+    "\u23F0 Telat: "+(tl.length?tl.map(x=>x[0]+" "+x[1]+"x").join(", "):"tidak ada")+(h.tanpaOp.length?" \u00B7 tanpa opening: "+h.tanpaOp.map(tglPendek).join(", "):""),
+    "\u274C Batal "+h.batal+"x"+(h.batal?" ("+rp(h.nBatal)+")":"")+" \u00B7 \u{1F381} Gratis "+h.gratis+"x \u00B7 \u{1F4B8} Diskon "+h.diskon+"x"
+  ].filter(Boolean).join("\n");});
+  const angka={};lap.hasil.forEach(h=>angka[h.kd]=h.omzet);
+  return {pesan:[ringkas].concat(detail),angka};
+}
+async function kirimMingguan(paksa){
+  const akhir=seninIni(),kunciMinggu=tglStr(new Date(akhir.getTime()-7*86400000));
+  const key="mingguan-"+kunciMinggu,refA=db.collection("toko").doc("c1").collection("alert");
+  const lap=await hitungMingguan(akhir);
+  let lalu=null;try{const p=await refA.doc("mingguan-"+tglStr(new Date(akhir.getTime()-14*86400000))).get();if(p.exists)lalu=p.data().angka||null;}catch(e){}
+  const {pesan,angka}=susunMingguan(lap,lalu);
+  const baru=await db.runTransaction(async tx=>{const x=await tx.get(refA.doc(key));if(x.exists)return false;
+    tx.set(refA.doc(key),{id:key,jenis:"mingguan",waktu:new Date().toISOString(),cabang:"c1",oleh:namaKasir(),teks:pesan[0].slice(0,1500),angka});return true;});
+  if(!baru&&!paksa)return false;
+  for(const p of pesan){await kirimTeksWA(p);await new Promise(r=>setTimeout(r,2500));}
+  return true;
+}
+let lagiMingguan=false;
+async function cekMingguan(){
+  try{
+    if(!db||!navigator.onLine||!waAktif()||lagiMingguan)return;
+    const akhir=seninIni();if(Date.now()-akhir.getTime()<8*3600000)return;   // tunggu Senin 08.00
+    const key="mingguan-"+tglStr(new Date(akhir.getTime()-7*86400000));
+    if(localStorage.getItem("mingguanCek")===key)return;
+    lagiMingguan=true;
+    const ada=await db.collection("toko").doc("c1").collection("alert").doc(key).get();
+    if(!ada.exists)await kirimMingguan(false);
+    localStorage.setItem("mingguanCek",key);
+  }catch(e){console.warn("mingguan",e);}
+  lagiMingguan=false;
+}
+setInterval(cekMingguan,30*60000);setTimeout(cekMingguan,45000);
+/* Tombol owner di Laporan Cabang 1: lihat isi & kirim manual */
+async function lihatMingguan(){
+  if(!db){alert("Offline.");return;}
+  modal(`<div><b>\u{1F4E8} Laporan mingguan</b><div class="kosong">Menyusun laporan minggu lalu\u2026</div></div>`);
+  try{
+    const akhir=seninIni();const lap=await hitungMingguan(akhir);
+    let lalu=null;try{const p=await db.collection("toko").doc("c1").collection("alert").doc("mingguan-"+tglStr(new Date(akhir.getTime()-14*86400000))).get();if(p.exists)lalu=p.data().angka||null;}catch(e){}
+    const {pesan}=susunMingguan(lap,lalu);
+    modal(`<div><b style="font-size:15px">\u{1F4E8} Laporan mingguan (minggu lalu)</b>
+      <div style="font-size:12px;color:#64748b;margin:4px 0 8px">Otomatis terkirim ke grup tiap Senin jam 08.00. Ini pratinjaunya.</div>
+      ${pesan.map(p=>`<pre style="white-space:pre-wrap;font-family:inherit;font-size:12px;background:#f8fafc;border-radius:10px;padding:9px;margin:0 0 8px">${esc(p)}</pre>`).join("")}
+      <button class="btn btn-h" onclick="kirimMingguanManual()">\u{1F4E4} Kirim ke grup sekarang</button>
+      <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);
+  }catch(e){modal(`<div>Gagal menyusun laporan: ${esc(e.code||e.message)}<button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);}
+}
+async function kirimMingguanManual(){
+  if(!waAktif()){alert("Relay WA belum diisi di Pengaturan Owner.");return;}
+  tutupModal();await kirimMingguan(true);alert("\u{1F4E4} Laporan mingguan terkirim ke grup.");
+}
+function htmlTombolMingguan(){
+  if(CB!=="c1")return "";
+  return `<div class="pad"><button class="btn btn-g" onclick="lihatMingguan()">\u{1F4E8} Laporan mingguan semua cabang (lihat / kirim)</button></div>`;
 }
 
 /* ---------- util ---------- */
