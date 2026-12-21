@@ -252,7 +252,8 @@ function mulaiSync(){
       namaCabang:d.namaCabang||KONFIG.namaCabang||{},
       waCabang:d.waCabang||KONFIG.waCabang||{},
       anti:d.anti||KONFIG.anti||{},
-      jadwal:d.jadwal||KONFIG.jadwal||{}};
+      jadwal:d.jadwal||KONFIG.jadwal||{},
+      target:d.target||KONFIG.target||{}};
     saveG("konfig",KONFIG);
     susunCabang(KONFIG);gambarLabelCabang();
     if(!CABANG[CB]){terapkanCabang("c1");return;}
@@ -331,7 +332,7 @@ function pinOwnerCabang(kode){
 }
 let TOPPING=(KONFIG.topping&&KONFIG.topping.length)?KONFIG.topping:TOPPING_AWAL;
 let UKURAN=(KONFIG.ukuran&&KONFIG.ukuran.length)?KONFIG.ukuran:UKURAN_AWAL;
-function objKonfig(){return {topping:TOPPING,ukuran:UKURAN,pin:KONFIG.pin||"",pinCabang:KONFIG.pinCabang||{},pinOwner:KONFIG.pinOwner||{},qr:KONFIG.qr||"",cabangExtra:KONFIG.cabangExtra||{},namaCabang:KONFIG.namaCabang||{},waCabang:KONFIG.waCabang||{},anti:KONFIG.anti||{},jadwal:KONFIG.jadwal||{}};}
+function objKonfig(){return {topping:TOPPING,ukuran:UKURAN,pin:KONFIG.pin||"",pinCabang:KONFIG.pinCabang||{},pinOwner:KONFIG.pinOwner||{},qr:KONFIG.qr||"",cabangExtra:KONFIG.cabangExtra||{},namaCabang:KONFIG.namaCabang||{},waCabang:KONFIG.waCabang||{},anti:KONFIG.anti||{},jadwal:KONFIG.jadwal||{},target:KONFIG.target||{}};}
 function simpanKonfig(){KONFIG.topping=TOPPING;KONFIG.ukuran=UKURAN;saveG("konfig",KONFIG);dbSet("config","app",objKonfig());}
 function ubahModalTopping(i,v){TOPPING[i]=({...TOPPING[i],modal:Math.max(0,Number(v)||0)});simpanKonfig();}
 function ubahModalUkuranProduk(id,ukuranNama,v){
@@ -493,7 +494,7 @@ function terapkanCabang(kode){
   /* muat ulang data lokal milik cabang baru */
   transaksi=load("trx",[]);
   pengeluaran=load("pengeluaran",[]);
-  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;trxLive=[];trxLama=[];kelLive=[];kelLama=[];kontrolAt=0;
+  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;trxLive=[];trxLama=[];kelLive=[];kelLama=[];kontrolAt=0;absenArsip=[];absenArsipDari=null;banding={kunci:"",data:null,lagi:false};
   keranjang=[];diskonNom=0;diskonPersen=0;pajak=0;catatan="";
   gambarLabelCabang();
   halaman="dashboard";render();
@@ -552,6 +553,7 @@ function bukaPengaturanOwner(){
       <span style="flex:1;font-size:13px">${c.nama}</span>
       <input type="tel" id="wa_${kode}" value="${(KONFIG.waCabang||{})[kode]||""}" placeholder="08xxxx" style="flex:1.2;width:0;padding:6px 8px;font-size:13px"></div>`).join("")}
     <button class="btn btn-b" style="margin-top:8px" onclick="simpanWA()">Simpan No. WA</button>
+    ${htmlSetTarget()}
     ${htmlAnti()}
     <div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
     <b style="font-size:14px">\u{1F9F9} Memori HP</b>
@@ -672,7 +674,7 @@ function viewDashboard(){
   const tipis=produk.filter(p=>p.aktif&&stokDiatur(p)&&stokOf(p)>0&&stokOf(p)<=p.minStok);
   const habis=produk.filter(p=>p.aktif&&stokDiatur(p)&&stokOf(p)<=0);
 
-  return `<h2>Dashboard</h2>
+  return `<h2>Dashboard</h2>${htmlTargetHarian()}
   <div class="stat">
     ${stat("Hari ini",rp(pHari))}${stat("Minggu ini",rp(pMinggu))}
     ${stat("Bulan ini",rp(pBulan))}${stat("Transaksi hari ini",nHari)}
@@ -1187,6 +1189,7 @@ function viewLaporan(){
     <div style="font-size:11px;color:#94a3b8;margin-top:6px">Isi tanggal yang sama di dua kolom kalau mau lihat satu hari saja.</div>
   </div>`:""}
   <div class="stat">${stat("Pemasukan",rp(pemasukan))}${stat("Modal (HPP)",rp(pemasukan-laba))}${stat("Laba kotor",rp(laba))}${stat("Transaksi",f.length)}</div>
+  ${htmlBanding(rentang)}
   ${htmlKontrol(rentang)}
   <div class="card"><b style="font-size:14px">Ringkasan laba bersih</b>
     <div class="baris"><span>Laba kotor (jualan)</span><b>${rp(laba)}</b></div>
@@ -1204,6 +1207,7 @@ function viewLaporan(){
     ${Object.keys(perUkuran).length?Object.entries(perUkuran).map(([u,d])=>`<div class="baris"><span>${u} <span style="color:#94a3b8;font-size:12px">${d.qty} porsi</span></span>
       <span style="text-align:right;font-size:13px">${rp(d.rev)}<br><span style="font-size:11px;color:${d.rev-d.hpp<0?'#ef4444':'#16a34a'}">untung ${rp(d.rev-d.hpp)}</span></span></div>`).join(""):`<div class="kosong">Belum ada data</div>`}</div>
   ${htmlCupHarian(f)}
+  ${htmlRekapAbsen(rentang)}
   <div class="card"><b style="font-size:14px">Untung per Menu & Ukuran</b>
     <div style="font-size:12px;color:#94a3b8;margin:4px 0 8px">Rincian paling detail \u2014 ikut HPP per menu yang lu atur di tab Produk.</div>
     ${Object.keys(perMenuUkuran).length?Object.values(perMenuUkuran).sort((a,b)=>b.rev-a.rev).map(d=>`<div class="baris"><span>${d.nama} <span class="tag">${d.ukuran}</span> <span style="color:#94a3b8;font-size:12px">${d.qty}x</span></span>
@@ -1429,7 +1433,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.5";
+const APP_VERSI="2.6";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1956,6 +1960,126 @@ function htmlAnalisis(f,rentang,pemasukan){
     <div style="font-size:12px;font-weight:700;margin:10px 0 0">Penjualan per jam</div>
     <div class="chart" style="height:90px">${rs.jam.map(h=>`<div style="flex:1"><div class="bar" style="height:${Math.round(rs.per[h]/maxJ*70)}px;background:${h===rs.sepi&&f.length?'#f59e0b':'var(--hijau)'}"></div><div class="lbl">${String(h).padStart(2,"0")}</div></div>`).join("")}</div>
     <div style="font-size:11px;color:#94a3b8;margin-top:4px">Batang oranye = jam paling sepi. Cocok buat promo jam sepi (mis. diskon/bundling di jam itu).</div>
+  </div>`;
+}
+
+/* ==================== v2.6: TARGET HARIAN, PERBANDINGAN CABANG, REKAP ABSEN ==================== */
+const tglPendek=d=>new Date(d+"T12:00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short"});
+function daftarTgl(r){
+  const out=[],akhir=new Date(Math.min((r.end||new Date()).getTime(),Date.now()));
+  for(let d=new Date(r.start);d<=akhir&&out.length<62;d.setDate(d.getDate()+1))out.push(tglStr(d));
+  return out;
+}
+/* ----- Target harian (diatur owner di Pengaturan) ----- */
+function targetCB(kd){return Number(((KONFIG.target||{})[kd||CB])||0);}
+function htmlTargetHarian(){
+  const t=targetCB();if(!t)return "";
+  const hb=hariBisnis(new Date());
+  const capai=trxSah().filter(x=>hariBisnis(x.waktu)===hb).reduce((s,x)=>s+x.total,0);
+  const pct=Math.round(capai/t*100),kurang=Math.max(0,t-capai);
+  const warna=pct>=100?"#16a34a":pct>=60?"#f59e0b":"#ef4444";
+  return `<div class="card" style="margin-top:0"><div class="baris" style="padding:0"><b style="font-size:14px">\u{1F3AF} Target hari ini</b><b style="color:${warna}">${pct}%</b></div>
+    <div style="height:14px;background:#f1f5f9;border-radius:8px;overflow:hidden;margin:8px 0 6px"><div style="height:100%;width:${Math.min(100,pct)}%;background:${warna};border-radius:8px"></div></div>
+    <div class="baris" style="padding:0;font-size:13px"><span>${rp(capai)} dari ${rp(t)}</span><span style="color:${kurang?'#64748b':'#16a34a'};font-weight:700">${kurang?"kurang "+rp(kurang):"\u{1F389} Tercapai!"}</span></div>
+  </div>`;
+}
+function htmlSetTarget(){
+  return `<div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
+    <b style="font-size:14px">\u{1F3AF} Target penjualan harian</b>
+    <div style="font-size:12px;color:#64748b;margin:4px 0 8px">Muncul di Beranda tiap cabang sebagai progress. Kosongkan / 0 kalau tidak pakai target.</div>
+    ${Object.entries(CABANG).map(([kd,c])=>`<div style="display:flex;gap:8px;align-items:center;padding:4px 0">
+      <span style="flex:1;font-size:13px">${esc(c.nama)}</span>
+      <input type="number" inputmode="numeric" id="tg_${kd}" value="${targetCB(kd)||""}" placeholder="mis. 1500000" style="flex:1.2;width:0;padding:7px 8px"></div>`).join("")}
+    <button class="btn btn-b" style="margin-top:6px" onclick="simpanTarget()">Simpan target</button>`;
+}
+function simpanTarget(){
+  const t={};for(const kd of Object.keys(CABANG)){const v=Number((document.getElementById("tg_"+kd)||{}).value);if(v>0)t[kd]=Math.round(v);}
+  KONFIG.target=t;simpanKonfig();alert("\u2705 Target harian tersimpan.");
+}
+/* ----- Perbandingan antar cabang (cuma di Laporan Cabang 1) ----- */
+let banding={kunci:"",data:null,lagi:false};
+async function muatBanding(){
+  if(!db||banding.lagi)return;
+  const r=rentangLaporan(),kunci=r.start.toISOString()+"|"+(r.end?r.end.toISOString():"now");
+  banding={kunci,data:null,lagi:true};renderNanti();
+  const sIso=r.start.toISOString(),eIso=(r.end||new Date(Date.now()+60000)).toISOString();
+  const hasil={};
+  try{
+    for(const kd of Object.keys(CABANG)){
+      const base=db.collection("toko").doc(kd);
+      const [ts,as]=await Promise.all([
+        base.collection("transaksi").where("waktu",">=",sIso).where("waktu","<=",eIso).get(),
+        base.collection("absen").where("waktu",">=",sIso).where("waktu","<=",eIso).get()]);
+      hasil[kd]={trx:ts.docs.map(d=>d.data()),absen:as.docs.map(d=>{const a=d.data();return {tipe:a.tipe,waktu:a.waktu,hasil:a.hasil,flag:a.flag};})};
+    }
+    banding.data=hasil;
+  }catch(e){console.error("banding",e);alert("Gagal memuat perbandingan: "+(e.code||e.message));}
+  banding.lagi=false;renderNanti();
+}
+function htmlBanding(rentang){
+  if(CB!=="c1")return "";
+  const kunci=rentang.start.toISOString()+"|"+(rentang.end?rentang.end.toISOString():"now");
+  const siap=banding.data&&banding.kunci===kunci;
+  const head=`<div class="card" style="border:1px solid #bfdbfe"><b style="font-size:14px">\u{1F3EA} Perbandingan antar cabang</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Rentang sama dengan laporan di atas. Data diambil saat tombol ditekan (hemat kuota).</div>`;
+  if(!siap)return head+`<button class="btn btn-b" onclick="muatBanding()" ${banding.lagi?"disabled":""}>${banding.lagi?"Memuat\u2026":"\u{1F4CA} Muat perbandingan semua cabang"}</button></div>`;
+  const uk=ukuranInfo(),nHari=Math.max(1,daftarTgl(rentang).length);
+  const baris=Object.entries(CABANG).map(([kd,c])=>{
+    const d=banding.data[kd]||{trx:[],absen:[]};
+    const sah=d.trx.filter(t=>!t.batal),batal=d.trx.filter(t=>t.batal);
+    const omzet=sah.reduce((s,t)=>s+t.total,0),on=sah.filter(t=>METODE_ONLINE.includes(t.metode)).reduce((s,t)=>s+t.total,0);
+    const cup={};uk.forEach(u=>cup[u.nama]=0);sah.forEach(t=>t.items.forEach(x=>{if(cup[x.ukuran]!=null)cup[x.ukuran]+=x.qty;}));
+    const cls=d.absen.filter(a=>a.tipe==="closing"&&a.hasil);
+    const selKas=cls.reduce((s,a)=>s+(a.hasil.selisihKas||0),0),temuan=cls.reduce((s,a)=>s+((a.hasil.flags||[]).length),0);
+    const telat=d.absen.filter(a=>(a.flag||[]).some(f=>/^Telat/.test(f))).length;
+    const tgt=targetCB(kd)*nHari;
+    return {kd,nama:c.nama,omzet,n:sah.length,avg:sah.length?Math.round(omzet/sah.length):0,on:omzet?Math.round(on/omzet*100):0,cup,batal:batal.length,nBatal:batal.reduce((s,t)=>s+t.total,0),selKas,temuan,telat,closing:cls.length,tgt};
+  }).sort((a,b)=>b.omzet-a.omzet);
+  const max=Math.max(1,...baris.map(b=>b.omzet)),tot=baris.reduce((s,b)=>s+b.omzet,0);
+  return head+`<div class="baris" style="border-bottom:1px dashed #e2e8f0;padding-bottom:8px"><b>Total semua cabang</b><b>${rp(tot)} <span style="font-weight:400;color:#94a3b8;font-size:12px">${baris.reduce((s,b)=>s+b.n,0)} trx</span></b></div>
+    ${baris.map((b,i)=>`<div style="border-top:1px solid #f1f5f9;padding:9px 0">
+      <div class="baris" style="padding:0 0 4px"><b style="font-size:13px">${i+1}. ${esc(b.nama)}</b><b>${rp(b.omzet)}</b></div>
+      <div style="height:9px;background:#f1f5f9;border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(b.omzet/max*100)}%;background:${i===0?'#16a34a':i===baris.length-1?'#f59e0b':'#60a5fa'};border-radius:6px"></div></div>
+      <div style="font-size:12px;color:#475569;margin-top:5px;line-height:1.6">
+        ${b.n} trx \u00B7 rata2 ${rp(b.avg)} \u00B7 online ${b.on}%${b.tgt?` \u00B7 target <b style="color:${b.omzet>=b.tgt?'#16a34a':'#ef4444'}">${Math.round(b.omzet/b.tgt*100)}%</b>`:""}<br>
+        Cup ${uk.map(u=>esc(u.nama)+" "+b.cup[u.nama]).join(" \u00B7 ")}<br>
+        <span style="color:${b.selKas<0?'#ef4444':'#475569'}">Selisih kas ${b.selKas>=0?"+":"\u2212"}${rp(Math.abs(b.selKas))}</span> \u00B7 temuan closing ${b.temuan} \u00B7 closing ${b.closing}x \u00B7 telat ${b.telat}x \u00B7 batal ${b.batal}x${b.batal?" ("+rp(b.nBatal)+")":""}
+      </div></div>`).join("")}
+    <button class="btn btn-g" style="margin-top:8px" onclick="banding.kunci='';muatBanding()">\u{1F504} Muat ulang</button></div>`;
+}
+/* ----- Rekap absen karyawan (Laporan tiap cabang) ----- */
+let absenArsip=[],absenArsipDari=null,lagiAbsenArsip=false;
+async function muatAbsenArsip(start){
+  const s=start.toISOString(),L=awalLive(7);
+  if(!db||lagiAbsenArsip||s>=L||(absenArsipDari&&absenArsipDari<=s))return;
+  lagiAbsenArsip=true;
+  try{const q=await ref("absen").where("waktu",">=",s).where("waktu","<",absenArsipDari||L).get();
+    absenArsip=absenArsip.concat(q.docs.map(d=>{const a=d.data();delete a.foto;return a;}));absenArsipDari=s;renderNanti();}
+  catch(e){console.error("arsip absen",e);}
+  lagiAbsenArsip=false;
+}
+function htmlRekapAbsen(rentang){
+  if(rentang.start.toISOString()<awalLive(7))setTimeout(()=>muatAbsenArsip(rentang.start),0);
+  const semua=unikGabung(absen,absenArsip).filter(a=>dalamRentang(a.waktu,rentang));
+  const hariList=daftarTgl(rentang);
+  const orang={};
+  semua.forEach(a=>{const key=String(a.nama||"-").trim().toLowerCase();if(!orang[key])orang[key]={nama:String(a.nama||"-").trim(),hadir:new Set(),op:new Set(),cl:new Set(),telat:0,awal:0};
+    const o=orang[key],h=hariBisnis(a.waktu);const nm=String(a.nama||"").trim();if(/[A-Z]/.test(nm)&&!/[A-Z]/.test(o.nama))o.nama=nm;o.hadir.add(h);(a.tipe==="opening"?o.op:o.cl).add(h);
+    (a.flag||[]).forEach(f=>{if(/^Telat/.test(f))o.telat++;if(/^Pulang awal/.test(f))o.awal++;});});
+  const adaOpening=new Set(semua.filter(a=>a.tipe==="opening").map(a=>hariBisnis(a.waktu)));
+  const kosong=hariList.filter(h=>!adaOpening.has(h));
+  const fmt=arr=>arr.length?arr.map(tglPendek).join(", "):"-";
+  const list=Object.values(orang).sort((a,b)=>b.hadir.size-a.hadir.size);
+  return `<div class="card"><b style="font-size:14px">\u{1F5D3}\uFE0F Rekap absen karyawan</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">${CABANG[CB].nama} \u00B7 ${hariList.length} hari. "Tidak absen" = hari di rentang ini tanpa absen dari orang itu (termasuk jadwal libur).</div>
+    ${kosong.length?`<div style="background:#fef2f2;border-radius:8px;padding:7px 9px;font-size:12px;color:#b91c1c;margin-bottom:8px"><b>\u26D4 Hari tanpa absen opening sama sekali (${kosong.length}):</b> ${fmt(kosong)}</div>`:`<div style="font-size:12px;color:#16a34a;margin-bottom:8px">\u2705 Setiap hari ada yang absen opening.</div>`}
+    ${list.length?list.map(o=>{const tidak=hariList.filter(h=>!o.hadir.has(h));const tanpaCl=[...o.op].filter(h=>!o.cl.has(h)&&h!==hariBisnis(new Date()));
+      return `<div style="border-top:1px solid #f1f5f9;padding:8px 0">
+      <div class="baris" style="padding:0"><b style="font-size:13px">${esc(o.nama)}</b><span style="font-size:12px"><b style="color:#16a34a">${o.hadir.size} hari</b>${o.telat?` \u00B7 <span style="color:#ef4444">telat ${o.telat}x</span>`:""}${o.awal?` \u00B7 <span style="color:#b45309">pulang awal ${o.awal}x</span>`:""}</span></div>
+      <div style="font-size:12px;color:#475569;margin-top:3px">\u2705 Masuk: ${fmt([...o.hadir].sort())}</div>
+      <div style="font-size:12px;color:#94a3b8;margin-top:2px">\u2796 Tidak absen: ${fmt(tidak)}</div>
+      ${tanpaCl.length?`<div style="font-size:12px;color:#b45309;margin-top:2px">\u26A0\uFE0F Opening tapi tidak closing: ${fmt(tanpaCl.sort())}</div>`:""}
+    </div>`;}).join(""):`<div class="kosong">Belum ada absen di rentang ini</div>`}
   </div>`;
 }
 
