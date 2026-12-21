@@ -8,6 +8,6 @@
     "firebase-tools": "^13.0.0"
   },
   "scripts": {
-    "tes": "cp ../firestore.rules firestore.rules && firebase emulators:exec --only auth,firestore --project demo-tes \"node rules.test.mjs && node seed-akun.cjs && node e2e-login.cjs && node apps-script.cjs\""
+    "tes": "cp ../firestore.rules firestore.rules && firebase emulators:exec --only auth,firestore --project demo-tes \"node rules.test.mjs && node seed-akun.cjs && node e2e-login.cjs && node apps-script.cjs && node apps-script-telegram.cjs\""
   }
 }

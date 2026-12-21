@@ -107,9 +107,37 @@ def template(src):
                 'fetch(a.relay,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({pesan})}).catch(e=>console.warn("relay WA",e));',
                 'tokenLogin().then(token=>fetch(a.relay,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({pesan,token})})).catch(e=>console.warn("relay WA",e));',
                 "relay token")
+    # Cabang bawaan cuma 1 (c1). Cabang lain ditambah owner lewat app (Kelola Cabang) -> otomatis ikut dipantau Apps Script.
+    # Dulu c1-c3 ditulis mati: klien 1 outlet dapat alert "belum absen" palsu untuk cabang hantu tiap hari.
+    src, n = re.subn(r'const CABANG_DASAR=\{.*?\n\};',
+                     'const CABANG_DASAR={\n  c1:{nama:"Cabang 1 (Pusat)", toko:KLIEN.nama}\n};', src, count=1, flags=re.S)
+    if n != 1:
+        sys.exit("Tambalan 'CABANG_DASAR' gagal.")
+    # Peran owner/kasir: yang cuma boleh owner langsung dikasih tahu di layar (rules juga nolak dari server)
+    for fn in ["function simpanForm(id){", "function hapusProduk(id){", "function ubahModalUkuranProduk(id,ukuranNama,v){",
+               "function hapusKeluar(id){", "function hapusAbsen(id){", "function bukaPengaturanOwner(){"]:
+        src = ganti(src, fn, fn + "if(!bolehOwner())return;", "guard owner " + fn)
+    src = ganti(src, "function simpanKonfig(){", "function simpanKonfig(){if(!bolehOwner(true))return;", "guard simpanKonfig")
+    # Kalau HP ini sempat login kasir duluan, menu lokal ikut kosong (sinkron dari cloud kosong).
+    # Owner yang login pertama kali tetap dapat menu awal dari PRODUK_AWAL untuk diunggah.
+    src = ganti(src, '    const snap=await ref("produk").limit(1).get();\n',
+                '    const snap=await ref("produk").limit(1).get();\n'
+                '    if(snap.empty&&PERAN==="owner"&&!produk.length){produk=PRODUK_AWAL.map(p=>({id:uid(),aktif:true,...p}));simpanProduk();}\n',
+                "menu awal owner")
+    # Aplikasi klien baru ga punya data lama: unggah awal cukup menu + pengaturan.
+    # (Transaksi selalu langsung masuk cloud; mengunggah ulang transaksi lama ditolak rules karena dianggap "ubah transaksi".)
+    src = ganti(src, 'const semua=[...produk.map(x=>["produk",x]),...transaksi.map(x=>["transaksi",x]),...pengeluaran.map(x=>["pengeluaran",x])];',
+                'const semua=[...produk.map(x=>["produk",x])];', "unggah awal cuma menu")
+    # Project klien baru (cloud masih kosong): menu awal cuma bisa diunggah akun owner
+    src = ganti(src, "    if(snap.empty&&produk.length){\n",
+                "    if(snap.empty&&produk.length&&PERAN!==\"owner\"){\n"
+                "      alert(\"Menu belum disiapkan di cloud. Login sekali pakai akun OWNER dulu, baru HP kasir bisa dipakai.\");mulaiSync();\n"
+                "    }else if(snap.empty&&produk.length){\n", "migrasi cuma owner")
+    # HP kasir tanpa PIN tetap lihat menu Pengaturan (biar tombol keluar akun kelihatan)
+    src = ganti(src, "  if(!KONFIG.pin){bukaPengaturanOwner();return;}", "  if(!KONFIG.pin&&PERAN===\"owner\"){bukaPengaturanOwner();return;}", "menu pengaturan kasir")
     # Tombol keluar akun di menu Pengaturan
     src = ganti(src, 'onclick="bersihkanMemoriHP()">\\u{1F9F9} Bersihkan memori HP</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);\n}\nfunction bukaPengaturanOwner(){',
-                'onclick="bersihkanMemoriHP()">\\u{1F9F9} Bersihkan memori HP</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal();keluarAkun()">\\u{1F6AA} Keluar akun di HP ini</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);\n}\nfunction bukaPengaturanOwner(){',
+                'onclick="bersihkanMemoriHP()">\\u{1F9F9} Bersihkan memori HP</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal();keluarAkun()">\\u{1F6AA} Keluar akun (${esc(emailLogin())} \\u00B7 ${PERAN})</button>\n    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);\n}\nfunction bukaPengaturanOwner(){',
                 "tombol keluar akun")
     # Startup: sync baru jalan setelah login
     src = ganti(src, "gambarLabelCabang();\nrender();\ncekMigrasi();\n",
@@ -131,23 +159,34 @@ LOGIN_JS = r'''
    LOGIN (template klien). Data cuma bisa dibuka akun yang terdaftar di /akses.
    HP kasir cukup login SEKALI, setelah itu ingat terus (sampai "Keluar akun").
    ========================================================================== */
+let PERAN=localStorage.getItem("peran_login_"+NAMA_TOKO)||"kasir";
+function emailLogin(){try{const u=firebase.auth().currentUser;return u?u.email:"-";}catch(e){return "-";}}
+/* Pengaturan, menu/harga, hapus absen/pengeluaran = cuma akun owner (dikunci juga di rules) */
+function bolehOwner(muatUlang){
+  if(!db||PERAN==="owner")return true;
+  alert("\u{1F512} Bagian ini cuma bisa diubah dari HP yang login pakai akun OWNER.\n\nHP ini login sebagai kasir ("+emailLogin()+").");
+  if(muatUlang)setTimeout(()=>location.reload(),300);
+  return false;
+}
 function tokenLogin(){
   try{const u=firebase.auth().currentUser;return u?u.getIdToken():Promise.resolve("");}catch(e){return Promise.resolve("");}
 }
 function mulaiSetelahLogin(lanjut){
   if(!db){lanjut();return;}
-  let jalan=false;
   firebase.auth().onAuthStateChanged(async u=>{
     if(!u){stopSync();layarLogin();return;}
     try{
       const a=await db.collection("akses").doc(u.uid).get({source:"server"}).catch(()=>db.collection("akses").doc(u.uid).get());
       if(!a.exists){layarLogin("Akun ini belum didaftarkan untuk "+esc(NAMA_TOKO)+". Hubungi admin aplikasi.");return;}
+      PERAN=a.get("peran")==="owner"?"owner":"kasir";localStorage.setItem("peran_login_"+NAMA_TOKO,PERAN);
+      const cb=a.get("cabang");
+      if(Array.isArray(cb)&&cb.length&&!cb.includes(CB)&&CABANG[cb[0]]&&PERAN!=="owner")terapkanCabang(cb[0]);
     }catch(e){
       /* offline & belum pernah cek: tetap lanjut pakai data di HP, sync nyusul */
       console.warn("cek akses",e);
     }
     const m=document.getElementById("layarLogin");if(m)m.remove();
-    if(!jalan){jalan=true;lanjut();}else mulaiSync();
+    lanjut();   /* tiap ganti akun dicek ulang (mis. owner login pertama di HP kasir -> unggah menu awal) */
   });
 }
 function layarLogin(pesan){
@@ -178,7 +217,7 @@ async function masukAkun(){
 }
 function keluarAkun(){
   if(!confirm("Keluar dari akun di HP ini?\nNanti harus login lagi pakai email & password."))return;
-  stopSync();firebase.auth().signOut();
+  stopSync();localStorage.removeItem("peran_login_"+NAMA_TOKO);PERAN="kasir";firebase.auth().signOut();
 }
 '''
 
@@ -190,6 +229,20 @@ def demo(src):
     src = bersama(src, demo=True)
     src = ganti(src, 'demo:false,                   /* true', 'demo:true,                    /* true', "flag demo")
     src = ganti(src, 'nama:"Nama Usaha",', 'nama:"Susu Rakyat Demo",', "nama demo")
+    # Modal (HPP) asli Susu Rakyat jangan ikut tayang di demo publik: ganti angka contoh (45% harga)
+    m = re.search(r'^const PRODUK_AWAL=(\[.*\]);$', src, flags=re.M)
+    if not m:
+        sys.exit("Tambalan 'modal demo' gagal.")
+    import json as _json
+    menu = _json.loads(m.group(1))
+    for x in menu:
+        x["modal"] = int(round(x.get("harga", 0) * 0.45 / 100.0) * 100)
+    src = src[:m.start()] + "const PRODUK_AWAL=" + _json.dumps(menu, ensure_ascii=False) + ";" + src[m.end():]
+    t = re.search(r'const TOPPING_AWAL=\[.*?\n\];', src, flags=re.S)
+    if not t:
+        sys.exit("Tambalan 'modal topping demo' gagal.")
+    blok = re.sub(r'harga:(\d+), modal:\d+', lambda x: f'harga:{x.group(1)}, modal:{int(x.group(1))*4//10}', t.group(0))
+    src = src[:t.start()] + blok + src[t.end():]
     # Buang Firebase sepenuhnya: ga ada koneksi ke project mana pun
     src = ganti(src, '<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>\n'
                      '<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>\n', "", "script firebase")

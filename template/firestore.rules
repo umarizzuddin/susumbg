@@ -2,6 +2,8 @@ rules_version = '2';
 // TEMPLATE APLIKASI KLIEN – Firestore rules (versi aman)
 //
 // Bedanya sama versi lama (yang read/write: if true):
+//  - Ada 2 peran di /akses/{uid}.peran: "owner" dan "kasir" (selain owner = kasir).
+//    Kasir bisa jualan, absen, catat pengeluaran. Pengaturan, menu/harga, hapus absen/pengeluaran = owner.
 //  - SEMUA data cuma bisa dibuka HP yang sudah LOGIN pakai akun usaha ini
 //    DAN uid-nya terdaftar di koleksi /akses (dibuat izzu lewat Firebase Console).
 //    Orang lain yang cuma punya apiKey (kelihatan di index.html) ga bisa baca/ubah apa pun,
@@ -18,14 +20,28 @@ service cloud.firestore {
     function login() {
       return request.auth != null;
     }
+    function aksesSaya() {
+      return /databases/$(database)/documents/akses/$(request.auth.uid);
+    }
     // Akun terdaftar = ada dokumen /akses/{uid}
     function anggota() {
-      return login() && exists(/databases/$(database)/documents/akses/$(request.auth.uid));
+      return login() && exists(aksesSaya());
+    }
+    // Owner = /akses/{uid}.peran == "owner". Selain itu dianggap kasir.
+    function owner() {
+      return anggota() && get(aksesSaya()).data.get('peran', 'kasir') == 'owner';
+    }
+    // Opsional: /akses/{uid}.cabang = ["c1"] -> kasir cuma bisa buka cabang itu.
+    // Tanpa field cabang = boleh semua cabang. Owner selalu boleh semua.
+    function bolehCabang(cb) {
+      return owner() || (anggota() && (
+        !('cabang' in get(aksesSaya()).data) || cb in get(aksesSaya()).data.cabang));
     }
     // Field yang berubah cuma yang ada di daftar
     function cumaUbah(daftar) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(daftar);
     }
+    function baru() { return request.resource.data; }
 
     // Daftar akun yang boleh masuk. Diisi izzu dari Console, HP cuma boleh cek dirinya sendiri.
     match /akses/{uid} {
@@ -33,9 +49,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Menu & pengaturan bersama (stok ada di dokumen produk, jadi kasir perlu nulis)
-    match /produk/{id} { allow read, write: if anggota(); }
-    match /config/{id} { allow read, write: if anggota(); }
+    // Pengaturan bersama (PIN, QRIS, tujuan notif, jadwal, cabang): baca semua akun, ubah cuma owner.
+    // Jadi kasir ga bisa ganti QRIS ke rekening pribadi, ganti PIN, atau matiin notif.
+    match /config/{id} { allow read: if anggota(); allow write: if owner(); }
+
+    // Menu: tambah/hapus/ubah harga cuma owner. Kasir cuma boleh ubah stok (jualan, stok masuk).
+    match /produk/{id} {
+      allow read: if anggota();
+      allow create, delete: if owner();
+      allow update: if owner() || (anggota() && cumaUbah(['stok', 'stokCabang']));
+    }
 
     // Data lama sebelum multi-cabang (cuma dibaca untuk migrasi)
     match /transaksi/{id}   { allow read: if anggota(); allow write: if false; }
@@ -44,20 +67,32 @@ service cloud.firestore {
     match /toko/{cb} { allow read: if anggota(); allow write: if false; }
 
     match /toko/{cb}/transaksi/{id} {
-      allow read, create: if anggota();
-      allow update: if anggota() && cumaUbah(['batal', 'alasanBatal', 'waktuBatal', 'olehBatal']);
+      allow read: if bolehCabang(cb);
+      // Transaksi baru: total angka >= 0 dan ga boleh langsung berstatus batal
+      allow create: if bolehCabang(cb) && baru().total is number && baru().total >= 0
+                    && baru().get('batal', false) == false;
+      // Satu-satunya perubahan: batalkan SEKALI, wajib alasan. Ga bisa "un-batal".
+      allow update: if bolehCabang(cb) && resource.data.get('batal', false) == false
+                    && baru().batal == true
+                    && baru().alasanBatal is string && baru().alasanBatal.size() >= 3
+                    && cumaUbah(['batal', 'alasanBatal', 'waktuBatal', 'olehBatal']);
       allow delete: if false;
     }
-    // Hapus pengeluaran & absen masih fitur app (tercatat di log + alert "hapus")
-    match /toko/{cb}/pengeluaran/{id} { allow read, write: if anggota(); }
+    // Pengeluaran: kasir catat, cuma owner yang bisa ubah/hapus
+    match /toko/{cb}/pengeluaran/{id} {
+      allow read, create: if bolehCabang(cb);
+      allow update, delete: if owner();
+    }
     match /toko/{cb}/absen/{id} {
-      allow read, create, delete: if anggota();
+      allow read: if bolehCabang(cb);
+      allow create: if bolehCabang(cb) && baru().foto is string && baru().foto.size() > 0;
       // Setelah tersimpan, foto/nama/jam absen ga bisa diakali. Yang boleh nyusul cuma jam server.
-      allow update: if anggota() && cumaUbah(['waktuServer']);
+      allow update: if bolehCabang(cb) && cumaUbah(['waktuServer']);
+      allow delete: if owner();
     }
 
-    match /toko/{cb}/log/{id}   { allow read, create: if anggota(); }
-    match /toko/{cb}/alert/{id} { allow read, create: if anggota(); }
+    match /toko/{cb}/log/{id}   { allow read, create: if bolehCabang(cb); }
+    match /toko/{cb}/alert/{id} { allow read, create: if bolehCabang(cb); }
 
     // Selain yang di atas: tutup
     match /{path=**} { allow read, write: if false; }

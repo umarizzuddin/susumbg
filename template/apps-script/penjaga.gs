@@ -25,7 +25,10 @@ const API_KEY    = "ISI_API_KEY";      // apiKey di index.html (cuma dipakai bua
 const NAMA_USAHA = "Nama Usaha";
 const HARI_SIMPAN_FOTO = 30;           // foto absen lebih tua dari ini dihapus otomatis
 const TZ = "Asia/Jakarta";
-const VERSI_APP = "3.0";
+const VERSI_APP = "3.1";
+// Cabang bawaan: SAMAKAN dengan CABANG_DASAR di index.html (template: cuma c1).
+// Cabang yang ditambah owner lewat app (Kelola Cabang) otomatis ikut dipantau, ga perlu diubah di sini.
+const CABANG_DASAR = ["c1"];
 // ===================================================
 
 const BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents";
@@ -104,7 +107,9 @@ function tokenSah(token) {
 function cekSemua() {
   const cfg = bacaConfig();
   const anti = antiDari(cfg);
-  if (!anti.grup && !anti.wa) { Logger.log("Tujuan WA (grup / nomor) belum diisi di app."); return; }
+  // Paket standar cuma pakai Telegram: jangan berhenti hanya karena tujuan WA kosong.
+  const adaTelegram = !!(TELEGRAM_TOKEN && TELEGRAM_CHAT_ID), adaWA = !!(FONNTE_TOKEN && (anti.grup || anti.wa));
+  if (!adaTelegram && !adaWA) { Logger.log("Belum ada tujuan notif: isi TELEGRAM_TOKEN + TELEGRAM_CHAT_ID di Script properties (atau FONNTE_TOKEN + tujuan WA di app)."); return; }
   const now = new Date();
 
   daftarCabang(cfg).forEach(([cb, nama]) => {
@@ -219,7 +224,8 @@ function rekapHarian() {
 /* ================= HELPER ================= */
 function antiDari(cfg) { return Object.assign({ telat: 5, telatTutup: 30, sepi: 90, onlineSepi: 180 }, cfg.anti || {}); }
 function daftarCabang(cfg) {
-  const nama = { c1: "Cabang 1 (Pusat)", c2: "Cabang 2", c3: "Cabang 3" };
+  const nama = {};
+  CABANG_DASAR.forEach(k => nama[k] = k === "c1" ? "Cabang 1 (Pusat)" : "Cabang " + k.slice(1));
   const extra = cfg.cabangExtra || {};
   Object.keys(extra).forEach(k => nama[k] = (extra[k] && extra[k].nama) || k);
   Object.keys(cfg.namaCabang || {}).forEach(k => { if (nama[k]) nama[k] = cfg.namaCabang[k]; });

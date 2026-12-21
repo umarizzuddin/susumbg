@@ -103,9 +103,7 @@ const KLIEN={
    PENTING: nilai "toko" cabang 1 JANGAN diubah (itu kunci data lama).
    PIN cabang diatur dari aplikasi (Pengaturan Owner), bukan di sini. */
 const CABANG_DASAR={
-  c1:{nama:"Cabang 1 (Pusat)", toko:KLIEN.nama},
-  c2:{nama:"Cabang 2",         toko:KLIEN.nama+" C2"},
-  c3:{nama:"Cabang 3",         toko:KLIEN.nama+" C3"}
+  c1:{nama:"Cabang 1 (Pusat)", toko:KLIEN.nama}
 };
 /* Cabang tambahan (c4, c5, ...) & ganti nama cabang diatur dari aplikasi,
    disimpan di config bersama -> langsung muncul di semua HP. */
@@ -283,7 +281,7 @@ function mulaiSync(){
 }
 async function pushSemuaKeCloud(){
   if(!db)return;
-  const semua=[...produk.map(x=>["produk",x]),...transaksi.map(x=>["transaksi",x]),...pengeluaran.map(x=>["pengeluaran",x])];
+  const semua=[...produk.map(x=>["produk",x])];
   let batch=db.batch(),cnt=0;
   for(const [col,item] of semua){batch.set(ref(col).doc(String(item.id)),item);cnt++;
     if(cnt>=450){await batch.commit();batch=db.batch();cnt=0;}}
@@ -320,7 +318,10 @@ async function cekMigrasi(){
   await migrasiKeCabang();
   try{
     const snap=await ref("produk").limit(1).get();
-    if(snap.empty&&produk.length){
+    if(snap.empty&&PERAN==="owner"&&!produk.length){produk=PRODUK_AWAL.map(p=>({id:uid(),aktif:true,...p}));simpanProduk();}
+    if(snap.empty&&produk.length&&PERAN!=="owner"){
+      alert("Menu belum disiapkan di cloud. Login sekali pakai akun OWNER dulu, baru HP kasir bisa dipakai.");mulaiSync();
+    }else if(snap.empty&&produk.length){
       modal(`<div style="text-align:center"><div style="font-size:42px">\u2601\uFE0F</div><b>Migrasi data ke Cloud</b>
         <p style="font-size:13px;color:#64748b;margin-top:8px">Database cloud masih kosong, tapi HP ini punya ${produk.length} produk, ${transaksi.length} transaksi, ${pengeluaran.length} catatan pengeluaran. Migrasikan sekarang supaya semua device (HP/tablet karyawan) bisa lihat data yang sama secara real-time.</p>
         <button class="btn btn-h" style="margin-top:14px" onclick="jalankanMigrasi()">\u2601\uFE0F Migrasikan sekarang</button>
@@ -354,9 +355,9 @@ function pinOwnerCabang(kode){
 let TOPPING=(KONFIG.topping&&KONFIG.topping.length)?KONFIG.topping:TOPPING_AWAL;
 let UKURAN=(KONFIG.ukuran&&KONFIG.ukuran.length)?KONFIG.ukuran:UKURAN_AWAL;
 function objKonfig(){return {topping:TOPPING,ukuran:UKURAN,pin:KONFIG.pin||"",pinCabang:KONFIG.pinCabang||{},pinOwner:KONFIG.pinOwner||{},qr:KONFIG.qr||"",cabangExtra:KONFIG.cabangExtra||{},namaCabang:KONFIG.namaCabang||{},waCabang:KONFIG.waCabang||{},anti:KONFIG.anti||{},jadwal:KONFIG.jadwal||{}};}
-function simpanKonfig(){KONFIG.topping=TOPPING;KONFIG.ukuran=UKURAN;saveG("konfig",KONFIG);dbSet("config","app",objKonfig());}
+function simpanKonfig(){if(!bolehOwner(true))return;KONFIG.topping=TOPPING;KONFIG.ukuran=UKURAN;saveG("konfig",KONFIG);dbSet("config","app",objKonfig());}
 function ubahModalTopping(i,v){TOPPING[i]=({...TOPPING[i],modal:Math.max(0,Number(v)||0)});simpanKonfig();}
-function ubahModalUkuranProduk(id,ukuranNama,v){
+function ubahModalUkuranProduk(id,ukuranNama,v){if(!bolehOwner())return;
   produk=produk.map(p=>p.id===id?{...p,modalUkuran:{...(p.modalUkuran||{}),[ukuranNama]:Math.max(0,Number(v)||0)}}:p);
   simpanProduk();
   dbSet("produk",id,produk.find(p=>p.id===id));
@@ -537,14 +538,14 @@ function cekPin(){
   else{document.getElementById("pinErr").textContent="PIN salah, coba lagi";el.value="";el.focus();}
 }
 function bukaPengaturan(){
-  if(!KONFIG.pin){bukaPengaturanOwner();return;}
+  if(!KONFIG.pin&&PERAN==="owner"){bukaPengaturanOwner();return;}
   modal(`<div><b style="font-size:15px">\u2699\uFE0F Pengaturan</b>
     <button class="btn btn-h" style="margin-top:12px" onclick="kunciMaster(bukaPengaturanOwner)">\u{1F512} Pengaturan Owner (PIN)</button>
     <button class="btn" style="margin-top:8px;width:100%;background:#fef3c7;color:#92400e" onclick="bersihkanMemoriHP()">\u{1F9F9} Bersihkan memori HP</button>
-    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal();keluarAkun()">\u{1F6AA} Keluar akun di HP ini</button>
+    <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal();keluarAkun()">\u{1F6AA} Keluar akun (${esc(emailLogin())} \u00B7 ${PERAN})</button>
     <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Tutup</button></div>`);
 }
-function bukaPengaturanOwner(){
+function bukaPengaturanOwner(){if(!bolehOwner())return;
   const ada=!!KONFIG.pin;
   modal(`<div><b style="font-size:15px">\u2699\uFE0F Pengaturan Owner</b>
     <div style="margin-top:10px;font-size:13px;color:#64748b"><b>PIN Owner Utama</b> \u2014 kunci induk. Bisa membuka Produk & Laporan di <b>semua</b> cabang, dan membuka semua kunci cabang. ${ada?"":"Belum diset."}</div>
@@ -1024,7 +1025,7 @@ function pilihFoto(input){
   };
   reader.readAsDataURL(file);
 }
-function simpanForm(id){
+function simpanForm(id){if(!bolehOwner())return;
   const g=x=>document.getElementById(x);
   const data={nama:g("fNama").value.trim(),kategori:g("fKat").value.trim()||"Lainnya",
     harga:+g("fHarga").value||0,modal:+g("fModal").value||0,
@@ -1041,7 +1042,7 @@ function simpanForm(id){
   }catch(e){alert("Penyimpanan penuh. Coba pakai foto lebih sedikit/lebih kecil.");return;}
   tutupModal();render();
 }
-function hapusProduk(id){if(confirm("Hapus produk ini?")){produk=produk.filter(p=>p.id!==id);simpanProduk();dbDelete("produk",id);render();}}
+function hapusProduk(id){if(!bolehOwner())return;if(confirm("Hapus produk ini?")){produk=produk.filter(p=>p.id!==id);simpanProduk();dbDelete("produk",id);render();}}
 
 /* ---------- STOK ---------- */
 function viewStok(){
@@ -1143,7 +1144,7 @@ function tambahKeluar(){
   if(entry.total>=Number(cfgAnti().maxKeluar))
     alertOwner("keluar","\u{1F4B8} PENGELUARAN BESAR\n"+detail+" \u00B7 "+entry.jumlah+"\u00D7 "+rp(harga)+" = "+rp(entry.total)+" ("+metode+")\nDicatat oleh: "+namaKasir());
 }
-function hapusKeluar(id){pakaiPinOwner(()=>{
+function hapusKeluar(id){if(!bolehOwner())return;pakaiPinOwner(()=>{
   const e=pengeluaran.find(x=>x.id===id);if(!e||!confirm("Hapus catatan pengeluaran ini?"))return;
   pengeluaran=pengeluaran.filter(x=>x.id!==id);simpanKeluar();dbDelete("pengeluaran",id);render();
   logAksi("hapus","Hapus pengeluaran "+e.detail+" "+rp(e.total));
@@ -1436,7 +1437,7 @@ function lihatFotoAbsen(id){
     <button class="btn btn-h" style="margin-top:12px" onclick="tutupModal()">Tutup</button>
   </div>`);
 }
-function hapusAbsen(id){pakaiPinOwner(()=>{
+function hapusAbsen(id){if(!bolehOwner())return;pakaiPinOwner(()=>{
   const a=absen.find(x=>x.id===id);if(!a||!confirm("Hapus catatan absen ini?"))return;
   absen=absen.filter(x=>x.id!==id);simpanAbsen();dbDelete("absen",id);render();
   logAksi("hapus","Hapus absen "+a.tipe+" "+a.nama+" "+jamStr(a.waktu));
@@ -1907,23 +1908,34 @@ updateStatusCloud();
    LOGIN (template klien). Data cuma bisa dibuka akun yang terdaftar di /akses.
    HP kasir cukup login SEKALI, setelah itu ingat terus (sampai "Keluar akun").
    ========================================================================== */
+let PERAN=localStorage.getItem("peran_login_"+NAMA_TOKO)||"kasir";
+function emailLogin(){try{const u=firebase.auth().currentUser;return u?u.email:"-";}catch(e){return "-";}}
+/* Pengaturan, menu/harga, hapus absen/pengeluaran = cuma akun owner (dikunci juga di rules) */
+function bolehOwner(muatUlang){
+  if(!db||PERAN==="owner")return true;
+  alert("\u{1F512} Bagian ini cuma bisa diubah dari HP yang login pakai akun OWNER.\n\nHP ini login sebagai kasir ("+emailLogin()+").");
+  if(muatUlang)setTimeout(()=>location.reload(),300);
+  return false;
+}
 function tokenLogin(){
   try{const u=firebase.auth().currentUser;return u?u.getIdToken():Promise.resolve("");}catch(e){return Promise.resolve("");}
 }
 function mulaiSetelahLogin(lanjut){
   if(!db){lanjut();return;}
-  let jalan=false;
   firebase.auth().onAuthStateChanged(async u=>{
     if(!u){stopSync();layarLogin();return;}
     try{
       const a=await db.collection("akses").doc(u.uid).get({source:"server"}).catch(()=>db.collection("akses").doc(u.uid).get());
       if(!a.exists){layarLogin("Akun ini belum didaftarkan untuk "+esc(NAMA_TOKO)+". Hubungi admin aplikasi.");return;}
+      PERAN=a.get("peran")==="owner"?"owner":"kasir";localStorage.setItem("peran_login_"+NAMA_TOKO,PERAN);
+      const cb=a.get("cabang");
+      if(Array.isArray(cb)&&cb.length&&!cb.includes(CB)&&CABANG[cb[0]]&&PERAN!=="owner")terapkanCabang(cb[0]);
     }catch(e){
       /* offline & belum pernah cek: tetap lanjut pakai data di HP, sync nyusul */
       console.warn("cek akses",e);
     }
     const m=document.getElementById("layarLogin");if(m)m.remove();
-    if(!jalan){jalan=true;lanjut();}else mulaiSync();
+    lanjut();   /* tiap ganti akun dicek ulang (mis. owner login pertama di HP kasir -> unggah menu awal) */
   });
 }
 function layarLogin(pesan){
@@ -1954,7 +1966,7 @@ async function masukAkun(){
 }
 function keluarAkun(){
   if(!confirm("Keluar dari akun di HP ini?\nNanti harus login lagi pakai email & password."))return;
-  stopSync();firebase.auth().signOut();
+  stopSync();localStorage.removeItem("peran_login_"+NAMA_TOKO);PERAN="kasir";firebase.auth().signOut();
 }
 </script>
 </body>

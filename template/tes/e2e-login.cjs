@@ -35,6 +35,25 @@ const post=(u,b,h={})=>fetch(u,{method:'POST',headers:{'Content-Type':'applicati
   // coba batalin & ubah nominal dari HP (harus ditolak)
   const hasil=await p.evaluate(async()=>{try{await ref("transaksi").doc("TES1").update({total:1});return "LOLOS (buruk)";}catch(e){return "ditolak: "+e.code;}});
   console.log('ubah nominal:',hasil);
+  // kasir coba simpan pengaturan owner -> ditolak di layar, config di server tetap kosong
+  const dialogs=[];p.on('dialog',d=>dialogs.push(d.message()));
+  await p.evaluate(()=>{KONFIG.pin="0000";simpanKonfig();});await p.waitForTimeout(1500);
+  const pinServer=async()=>{const r=await fetch(FS+'/config/app',{headers:{Authorization:'Bearer owner'}});if(r.status!==200)return '(belum ada)';const j=await r.json();return j.fields&&j.fields.pin?j.fields.pin.stringValue:'(kosong)';};
+  console.log('kasir simpan PIN ->',dialogs.some(m=>/akun OWNER/.test(m))?'ditolak di layar':'TIDAK ditolak', '| PIN di server:',await pinServer());
+  await p.goto('file://'+path.join(__dirname,'tmp-template.html'));await p.waitForTimeout(2500);
+  // owner login: menu awal diunggah ke cloud (cloud masih kosong)
+  await p.evaluate(()=>firebase.auth().signOut());await p.waitForTimeout(1000);
+  await p.fill('#lgEmail','owner@tes.app');await p.fill('#lgPass','rahasia123');await p.click('#lgBtn');await p.waitForTimeout(3000);
+  console.log('owner login, peran:',await p.evaluate(()=>PERAN));
+
+  console.log('  tawaran unggah menu awal muncul:',await p.isVisible('button:has-text("Migrasikan sekarang")'));
+  const tombol='button:has-text("Migrasikan sekarang")';
+  if(await p.isVisible(tombol)){await p.click(tombol);await p.waitForTimeout(4000);}
+  await p.waitForTimeout(2500);
+  const pr=await (await fetch(FS+'/produk',{headers:{Authorization:'Bearer owner'}})).json();
+  console.log('menu awal masuk cloud:',(pr.documents||[]).length,'produk');
+  await p.evaluate(()=>{KONFIG.pin="4321";simpanKonfig();});await p.waitForTimeout(1500);
+  console.log('owner simpan PIN -> PIN di server:',await pinServer());
   await p.evaluate(()=>{halaman='absen';render();});await p.waitForTimeout(400);await p.screenshot({path:path.join(__dirname,'tmp-absen.png')});
   await b.close();
 })().catch(e=>{console.error(e);process.exit(1)});

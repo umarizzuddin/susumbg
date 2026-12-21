@@ -26,9 +26,9 @@ Butuh Node 18+ dan Java 11+.
 cd template/tes && npm install && npm run tes
 ```
 Yang dites:
-- 20 aturan rules (orang tanpa login / akun asing ditolak; kasir bisa jualan tapi ga bisa ubah nominal, hapus transaksi, edit alert, ganti foto absen, atau daftarin dirinya)
-- Login di aplikasi: password salah, akun belum terdaftar, akun terdaftar → data masuk server
-- Apps Script: relay nolak pesan tanpa token / token palsu / akun asing; hapus foto absen cuma yang >30 hari dan data absennya tetap ada
+- 44 aturan rules: orang tanpa login / akun asing ditolak; 17 serangan kasir dari temuan QA 21 Des ditolak (ganti PIN/QRIS/notif, ubah harga, hapus produk, batal tanpa alasan, un-batal, transaksi minus, hapus absen/pengeluaran, absen tanpa foto, buka cabang lain); owner bisa ngatur semuanya kecuali hapus transaksi
+- Login di aplikasi: password salah, akun belum terdaftar, akun terdaftar → data masuk server; kasir simpan PIN ditolak di layar; owner login pertama → menu awal masuk cloud
+- Apps Script: alert "belum absen" tetap jalan dengan Telegram saja (tanpa WA), 1x untuk 1 cabang (tanpa cabang hantu), ga dobel; relay nolak pesan tanpa token / token palsu / akun asing; hapus foto absen cuma yang >30 hari dan data absennya tetap ada
 
 Yang **belum** dites: jalan di project Firebase + Apps Script asli (Google). Tes pertama itu pas bikin klien #1 atau project uji coba.
 
