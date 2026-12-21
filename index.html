@@ -681,12 +681,14 @@ function viewDashboard(){
     ${stat("Laba bersih (bln ini)",rp(laba))}${stat("Terlaris",terlaris[0]?terlaris[0][0]:"-")}
     ${stat("Jam ramai",String(jamRamai).padStart(2,"0")+".00")}${stat("Perlu stok",(tipis.length+habis.length)+" item")}
   </div>
+  ${htmlStatTambahan()}
   <div class="card"><b style="font-size:14px">Penjualan 7 hari terakhir</b>
     <div class="chart">${per7.map(x=>`<div style="flex:1"><div class="bar" style="height:${Math.round(x.tot/maxBar*110)}px"></div><div class="lbl">${x.lbl}</div></div>`).join("")}</div>
   </div>
   <div class="card"><b style="font-size:14px">Produk paling laku</b>
     ${terlaris.length?terlaris.map((t,i)=>`<div class="baris"><span>${i+1}. ${t[0]}</span><b>${t[1]} terjual</b></div>`).join(""):`<div class="kosong">Belum ada penjualan</div>`}
   </div>
+  ${htmlJarangLaku()}
   <div class="card"><b style="font-size:14px">Topping paling laku</b>
     ${terlarisTop.length?terlarisTop.map((t,i)=>{const cfg=TOPPING.find(y=>y.nama===t[0]);const untung=cfg?(cfg.harga-(cfg.modal||0))*t[1]:0;return `<div class="baris"><span>${i+1}. ${t[0]}</span><b>${t[1]}x \u00B7 <span style="color:var(--hijau)">untung ${rp(untung)}</span></b></div>`;}).join(""):`<div class="kosong">Belum ada topping terpakai</div>`}
   </div>
@@ -1192,6 +1194,7 @@ function viewLaporan(){
     <div class="baris" style="border-top:1px dashed #cbd5e1;margin-top:4px;padding-top:8px"><b>Laba bersih</b><b style="color:${labaBersih<0?'#ef4444':'var(--hijau)'}">${rp(labaBersih)}</b></div>
   </div>
   ${nGratis?`<div class="card" style="background:#fffbeb;border:1px solid #fde68a"><div class="baris" style="padding:0"><span>\u{1F381} <b>Gratisan (${nGratis}x)</b></span><b style="color:#92400e">senilai ${rp(nilaiGratis)}</b></div><div style="font-size:12px;color:#92400e;margin-top:4px">Tidak masuk pemasukan, tapi tetap tercatat di bawah.</div></div>`:""}
+  ${htmlAnalisis(f,rentang,pemasukan)}
   <div class="card"><b style="font-size:14px">Bagan sumber pemasukan</b>
     ${sumberEntries.length?sumberEntries.sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<div style="margin:9px 0 0">
       <div class="baris" style="padding:0 0 3px"><span>${m} <span style="color:#94a3b8;font-size:12px">(${nTrxMetode[m]}x)</span></span><b>${rp(v)}</b></div>
@@ -1200,6 +1203,7 @@ function viewLaporan(){
   <div class="card"><b style="font-size:14px">Per ukuran</b>
     ${Object.keys(perUkuran).length?Object.entries(perUkuran).map(([u,d])=>`<div class="baris"><span>${u} <span style="color:#94a3b8;font-size:12px">${d.qty} porsi</span></span>
       <span style="text-align:right;font-size:13px">${rp(d.rev)}<br><span style="font-size:11px;color:${d.rev-d.hpp<0?'#ef4444':'#16a34a'}">untung ${rp(d.rev-d.hpp)}</span></span></div>`).join(""):`<div class="kosong">Belum ada data</div>`}</div>
+  ${htmlCupHarian(f)}
   <div class="card"><b style="font-size:14px">Untung per Menu & Ukuran</b>
     <div style="font-size:12px;color:#94a3b8;margin:4px 0 8px">Rincian paling detail \u2014 ikut HPP per menu yang lu atur di tab Produk.</div>
     ${Object.keys(perMenuUkuran).length?Object.values(perMenuUkuran).sort((a,b)=>b.rev-a.rev).map(d=>`<div class="baris"><span>${d.nama} <span class="tag">${d.ukuran}</span> <span style="color:#94a3b8;font-size:12px">${d.qty}x</span></span>
@@ -1425,7 +1429,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.4";
+const APP_VERSI="2.5";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1859,6 +1863,101 @@ function syncGagal(nama,e){
   ulangSyncTimer=setTimeout(()=>{ulangSyncTimer=null;if(db&&navigator.onLine)mulaiSync();else syncGagal(nama,"offline");},120000);
 }
 window.addEventListener("online",()=>{if(db&&!ulangSyncTimer)setTimeout(mulaiSync,3000);});
+
+/* ==================== v2.5: ANALISIS TAMBAHAN ====================
+   Cuma nambah kartu baru. Bagian laporan/beranda yang lama tidak diubah. */
+function ukuranInfo(){
+  // urutkan dari yang paling murah: pertama = cup kecil, terakhir = cup gede
+  const u=[...UKURAN].sort((a,b)=>(a.tambah||0)-(b.tambah||0));
+  return u.map((x,i)=>({nama:x.nama,ket:u.length<2?"cup":(i===0?"cup kecil":(i===u.length-1?"cup gede":"cup sedang"))}));
+}
+function jamBuka(){
+  const j=jadwalCB(),b=Math.floor(menitDari(j.buka)/60);let t=Math.ceil(menitDari(j.tutup)/60);if(t<=b)t+=24;
+  const h=[];for(let x=b;x<t;x++)h.push(x%24);return h.length?h:[...Array(24).keys()];
+}
+const jj=h=>String(h).padStart(2,"0")+".00";
+function jamRamaiSepi(list){
+  const per=Array(24).fill(0);list.forEach(t=>per[new Date(t.waktu).getHours()]+=t.total);
+  const jam=jamBuka();if(!list.length)return {per,jam,ramai:null,sepi:null};
+  const urut=[...jam].sort((a,b)=>per[a]-per[b]);
+  return {per,jam,ramai:urut[urut.length-1],sepi:urut[0]};
+}
+function jarangLaku(list,n){
+  const qty={};list.forEach(t=>t.items.forEach(x=>qty[x.nama]=(qty[x.nama]||0)+x.qty));
+  return produk.filter(p=>p.aktif!==false).map(p=>[p.nama,qty[p.nama]||0]).sort((a,b)=>a[1]-b[1]).slice(0,n);
+}
+/* ----- Beranda ----- */
+function htmlStatTambahan(){
+  const now=new Date();
+  const bln=trxSah().filter(t=>{const d=new Date(t.waktu);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear();});
+  const rs=jamRamaiSepi(bln);
+  const hariIni=trxSah().filter(t=>new Date(t.waktu).toDateString()===now.toDateString());
+  const avg=hariIni.length?Math.round(hariIni.reduce((s,t)=>s+t.total,0)/hariIni.length):0;
+  const on=bln.filter(t=>METODE_ONLINE.includes(t.metode)).reduce((s,t)=>s+t.total,0),tot=bln.reduce((s,t)=>s+t.total,0);
+  return `<div class="stat" style="margin-top:10px">
+    ${stat("Jam sepi",rs.sepi==null?"-":jj(rs.sepi))}${stat("Rata-rata/transaksi (hari ini)",rp(avg))}
+    ${stat("Porsi online (bln ini)",tot?Math.round(on/tot*100)+"%":"-")}${stat("Transaksi bln ini",bln.length)}
+  </div>`;
+}
+function htmlJarangLaku(){
+  const batas=new Date();batas.setDate(batas.getDate()-29);batas.setHours(0,0,0,0);
+  const list=jarangLaku(trxSah().filter(t=>new Date(t.waktu)>=batas),5);
+  return `<div class="card"><b style="font-size:14px">Produk jarang dibeli</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 4px">30 hari terakhir. Bisa dipromoin, dibikin paket, atau dipertimbangkan dihapus.</div>
+    ${list.length?list.map((t,i)=>`<div class="baris"><span>${i+1}. ${esc(t[0])}</span><b style="color:${t[1]?'#b45309':'#ef4444'}">${t[1]?t[1]+" terjual":"belum laku"}</b></div>`).join(""):`<div class="kosong">Belum ada produk</div>`}
+  </div>`;
+}
+/* ----- Laporan (owner) ----- */
+function htmlCupHarian(f){
+  const uk=ukuranInfo();if(!uk.length)return "";
+  const per={},tot={};uk.forEach(u=>tot[u.nama]=0);
+  f.forEach(t=>{const h=hariBisnis(t.waktu);if(!per[h])per[h]={};t.items.forEach(x=>{if(tot[x.ukuran]==null)return;per[h][x.ukuran]=(per[h][x.ukuran]||0)+x.qty;tot[x.ukuran]+=x.qty;});});
+  const hari=Object.keys(per).sort().reverse().slice(0,31);
+  const maxH=Math.max(1,...hari.map(h=>uk.reduce((s,u)=>s+(per[h][u.nama]||0),0)));
+  const warna=["#16a34a","#2563eb","#9333ea"];
+  const sisa=h=>{const c=absen.find(a=>a.tipe==="closing"&&a.hasil&&a.hasil.cup&&(a.hariKerja||hariBisnis(a.waktu))===h);return c?c.hasil.cup:null;};
+  return `<div class="card"><b style="font-size:14px">\u{1F964} Pemakaian cup</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Cup yang habis dipakai, dihitung dari ukuran tiap transaksi (gratisan ikut dihitung, transaksi batal tidak).</div>
+    <div class="stat" style="padding:0">${uk.map(u=>stat(esc(u.nama)+" ("+u.ket+")",tot[u.nama]+" cup")).join("")}</div>
+    <div style="display:flex;gap:12px;font-size:11px;color:#64748b;margin:10px 0 4px">${uk.map((u,i)=>`<span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${warna[i%3]}"></span> ${esc(u.nama)}</span>`).join("")}</div>
+    ${hari.length?hari.map(h=>{const s=sisa(h);const jml=uk.reduce((x,u)=>x+(per[h][u.nama]||0),0);return `<div style="border-top:1px solid #f1f5f9;padding:7px 0">
+      <div class="baris" style="padding:0 0 4px"><span style="font-size:13px">${new Date(h+"T12:00:00").toLocaleDateString("id-ID",{weekday:"short",day:"2-digit",month:"short"})}</span>
+        <span style="font-size:12px">${uk.map(u=>`${esc(u.nama)} <b>${per[h][u.nama]||0}</b>`).join(" \u00B7 ")}</span></div>
+      <div style="display:flex;height:9px;background:#f1f5f9;border-radius:6px;overflow:hidden;width:${Math.max(4,Math.round(jml/maxH*100))}%">${uk.map((u,i)=>`<div style="flex:${per[h][u.nama]||0};background:${warna[i%3]}"></div>`).join("")}</div>
+      ${s?`<div style="font-size:11px;color:#64748b;margin-top:3px">Sisa di outlet (lapor closing): ${uk.map(u=>s[u.nama]?esc(u.nama)+" "+s[u.nama].sisa+(s[u.nama].selisih?` <span style="color:${s[u.nama].selisih<0?'#ef4444':'#b45309'}">(${s[u.nama].selisih>0?"+":""}${s[u.nama].selisih})</span>`:""):"").filter(Boolean).join(" \u00B7 ")}</div>`:""}
+    </div>`;}).join(""):`<div class="kosong">Belum ada cup terpakai di rentang ini</div>`}
+  </div>`;
+}
+function htmlAnalisis(f,rentang,pemasukan){
+  const end=rentang.end||new Date(),len=end-rentang.start;
+  const pStart=new Date(rentang.start-len-1),pEnd=new Date(rentang.start-1);
+  const adaData=pStart.toISOString()>=batasSync()||(arsipDari&&arsipDari<=pStart.toISOString());
+  const prev=trxSah().filter(t=>{const d=new Date(t.waktu);return d>=pStart&&d<=pEnd;}).reduce((s,t)=>s+t.total,0);
+  const beda=prev?Math.round((pemasukan-prev)/prev*100):null;
+  const avg=f.length?Math.round(pemasukan/f.length):0;
+  const rs=jamRamaiSepi(f);
+  const maxJ=Math.max(1,...rs.jam.map(h=>rs.per[h]));
+  const on=f.filter(t=>METODE_ONLINE.includes(t.metode)).reduce((s,t)=>s+t.total,0);
+  const HARI=["Minggu","Senin","Selasa","Rabu","Kamis","Jumat","Sabtu"],perHari=Array(7).fill(0);
+  f.forEach(t=>perHari[new Date(t.waktu).getDay()]+=t.total);
+  const ada=new Set();for(let d=new Date(rentang.start);d<=end;d.setDate(d.getDate()+1))ada.add(d.getDay());
+  const nHari=Array(7).fill(0);for(let d=new Date(rentang.start);d<=end;d.setDate(d.getDate()+1))nHari[d.getDay()]++;
+  const rata=[...ada].map(i=>[i,perHari[i]/Math.max(1,nHari[i])]).sort((x,y)=>y[1]-x[1]);
+  const hariTop=rata.length?rata[0][0]:0,hariLow=rata.length?rata[rata.length-1][0]:0,hariSama=!rata.length||rata[0][1]===rata[rata.length-1][1];
+  const multiHari=len>5*86400000;
+  const jarang=jarangLaku(f,3);
+  return `<div class="card"><b style="font-size:14px">\u{1F4C8} Analisis cepat</b>
+    <div class="baris"><span>Rata-rata belanja per transaksi</span><b>${rp(avg)}</b></div>
+    <div class="baris"><span>Dibanding periode sebelumnya</span><b style="color:${beda==null?'#94a3b8':beda<0?'#ef4444':'#16a34a'}">${!adaData?"data lama belum dimuat":beda==null?"-":(beda>0?"+":"")+beda+"% ("+rp(prev)+")"}</b></div>
+    <div class="baris"><span>Jam ramai \u00B7 jam sepi</span><b>${rs.ramai==null?"-":jj(rs.ramai)+" \u00B7 "+jj(rs.sepi)}</b></div>
+    ${multiHari?`<div class="baris"><span>Hari paling ramai \u00B7 paling sepi</span><b>${hariSama?"rata semua":HARI[hariTop]+" \u00B7 "+HARI[hariLow]}</b></div>`:""}
+    <div class="baris"><span>Porsi order online (GoFood/Grab/Shopee)</span><b>${pemasukan?Math.round(on/pemasukan*100)+"%":"-"} <span style="font-weight:400;color:#94a3b8;font-size:12px">${rp(on)}</span></b></div>
+    <div class="baris"><span>Menu jarang laku</span><b style="font-size:12px;text-align:right">${jarang.map(x=>esc(x[0])+" ("+x[1]+")").join(", ")||"-"}</b></div>
+    <div style="font-size:12px;font-weight:700;margin:10px 0 0">Penjualan per jam</div>
+    <div class="chart" style="height:90px">${rs.jam.map(h=>`<div style="flex:1"><div class="bar" style="height:${Math.round(rs.per[h]/maxJ*70)}px;background:${h===rs.sepi&&f.length?'#f59e0b':'var(--hijau)'}"></div><div class="lbl">${String(h).padStart(2,"0")}</div></div>`).join("")}</div>
+    <div style="font-size:11px;color:#94a3b8;margin-top:4px">Batang oranye = jam paling sepi. Cocok buat promo jam sepi (mis. diskon/bundling di jam itu).</div>
+  </div>`;
+}
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}
