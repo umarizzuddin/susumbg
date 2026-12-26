@@ -1441,15 +1441,12 @@ function jepretAbsen(){
       if(tl>Number(a.telat)){flag.push("Telat "+tl+" mnt");kirim.push(["telat","\u23F0 OPENING TELAT "+tl+" MENIT\n"+nama+" absen opening jam "+jamStr(now)+" (jadwal "+j.buka+")"]);}}
     else{const awal=ij.tutup-m;
       if(awal>Number(a.telat)){flag.push("Pulang awal "+awal+" mnt");kirim.push(["closing","\u{1F3C3} CLOSING LEBIH AWAL "+awal+" MENIT\n"+nama+" closing jam "+jamStr(now)+" (jadwal tutup "+j.tutup+")"]);}
-      else if(-awal>Number(a.telatTutup)){flag.push("Closing telat "+(-awal)+" mnt");kirim.push(["closing","\u23F0 CLOSING TELAT "+(-awal)+" MENIT\n"+nama+" baru closing jam "+jamStr(now)+" (jadwal tutup "+j.tutup+")"]);}}
+      else if(-awal>Number(a.telatTutup)){flag.push("Closing lebih "+(-awal)+" mnt");kirim.push(["apresiasi","\u{1F44F} CLOSING LEBIH "+(-awal)+" MENIT\nMantap! "+nama+" closing jam "+jamStr(now)+", lebih lama dari jadwal tutup "+j.tutup+"."]);}}
   }
+  // v2.9: lokasi tetap dicatat diam-diam, tidak dialertkan (GPS HP sering tidak akurat). Bukti utama = foto.
   const lokO=a.lokasi[CB];let jarak=null;
-  if(lokO&&lokO.lat!=null){
-    if(!absenLok){flag.push("Tanpa lokasi");kirim.push(["lokasi","\u{1F4CD} ABSEN TANPA LOKASI\n"+nama+" ("+absenTipe+") jam "+jamStr(now)+" \u2014 GPS mati / izin ditolak. Cek fotonya."]);}
-    else{jarak=jarakM(lokO,absenLok);
-      if(jarak>Number(a.radius)+Math.min(absenLok.akurasi||0,100)){flag.push("Di luar outlet "+jarak+" m");
-        kirim.push(["lokasi","\u{1F4CD} ABSEN DI LUAR OUTLET\n"+nama+" ("+absenTipe+") jam "+jamStr(now)+" berjarak \u00B1"+jarak+" m dari outlet.\nhttps://maps.google.com/?q="+absenLok.lat+","+absenLok.lng]);}}
-  }
+  if(lokO&&lokO.lat!=null&&absenLok)jarak=jarakM(lokO,absenLok);
+  if(String(foto||"").length<6000)kirim.push(["foto","\u{1F4F7} FOTO ABSEN GELAP / KOSONG\n"+nama+" ("+absenTipe+") jam "+jamStr(now)+". Cek fotonya di tab Absen."]);
   const entry={id:"ABS"+Date.now().toString().slice(-8),nama,tipe:absenTipe,
     waktu:now.toISOString(),foto,cabang:CB,namaCabang:CABANG[CB].nama,lokasi:absenLok,jarak,flag,versi:"2.3"/* tetap 2.3: penanda yang dicek Apps Script, jangan diubah */,hariKerja:hariBisnis(now,j)};
   let hasil=null;
@@ -1466,6 +1463,7 @@ function jepretAbsen(){
   absenTgl="";render();
   kirim.forEach(([jn,t])=>alertOwner(jn,t));
   if(hasil)alertOwner("closing",teksClosing(hasil,nama,now),"closing-"+hariBisnis(now,j));
+  try{if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}catch(e){}
   alert("\u2705 Absen "+(absenTipe==="opening"?"opening":"closing")+" tersimpan untuk "+nama+(hasil?"\nLaporan closing sudah dikirim ke owner.":""));
 }
 function lihatFotoAbsen(id){
@@ -1489,7 +1487,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.8";
+const APP_VERSI="2.9";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1611,45 +1609,52 @@ function batalkanTrx(id){
 
 /* ---------- Tutup kas / shift (blind count) ---------- */
 function shiftHariIni(tipe){const tg=hariBisnis(new Date());return absen.filter(x=>x.tipe===tipe&&x.shift&&hariBisnis(x.waktu)===tg).sort((a,b)=>new Date(a.waktu)-new Date(b.waktu))[0];}
-function pakaiSusu(){const ml=cfgAnti().ml;return UKURAN.some(u=>Number(ml[u.nama])>0);}
+/* v2.9: cup cuma 2 kelompok (Perintis & Pewaris; Pewaris Premium ikut Pewaris), jatah tetap per hari
+   (default 100, diatur owner). Susu tidak dihitung lagi. */
+function grupCup(uk){return String(uk||"").trim().split(/\s+/)[0]||"-";}
+function pakaiSusu(){return false;}
+function jatahCup(g){const j=cfgAnti().jatahCup||{};return Number(j[g]!=null&&j[g]!==""?j[g]:100);}
+function cekHariIni(){
+  const hb=hariBisnis(new Date());
+  const kel=pengeluaran.filter(e=>tglStr(new Date(e.waktu))===hb);
+  const gratis=transaksi.filter(t=>!t.batal&&t.gratis&&hariBisnis(t.waktu)===hb);
+  return {kel,gratis};
+}
 function formShift(tipe){
   const sudah=shiftHariIni(tipe);
   if(sudah)return `<div style="font-size:12px;color:#64748b;background:#f8fafc;border-radius:10px;padding:8px;margin-bottom:8px">Data kas & stok ${tipe} hari ini sudah diisi <b>${esc(sudah.nama)}</b> jam ${jamStr(sudah.waktu)}. Kamu cukup absen foto.</div>`;
-  const susu=pakaiSusu();
-  const inp=(id,ph)=>`<input type="number" inputmode="decimal" min="0" step="any" id="${id}" placeholder="${ph}" style="padding:7px 8px">`;
-  const grid=(pref,ph)=>`<div class="row2">${UKURAN.map(u=>`<label style="margin:0 0 6px"><span>${esc(u.nama)}</span>${inp(pref+idU(u.nama),ph)}</label>`).join("")}</div>`;
+  const inp=(id,ph)=>`<input type="number" inputmode="numeric" min="0" step="any" id="${id}" placeholder="${ph}" style="padding:7px 8px">`;
+  const grup=ukuranInfo();
   if(tipe==="opening")return `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px;margin-bottom:10px">
     <b style="font-size:13px">\u{1F4B5} Data opening (wajib)</b>
     <label style="margin:6px 0"><span>Uang kas awal / kembalian di laci (Rp)</span>${inp("shKas","mis. 100000")}</label>
-    <div style="font-size:12px;color:#64748b;margin-bottom:3px">Jumlah cup kosong yang ada sekarang</div>${grid("shCup_","pcs")}
-    ${susu?`<label style="margin:0"><span>Susu yang ada sekarang (liter)</span>${inp("shSusu","mis. 20")}</label>`:""}
+    <div style="font-size:12px;color:#64748b">\u{1F964} Jatah cup hari ini: ${grup.map(g=>`<b>${esc(g.nama)} ${jatahCup(g.nama)}</b>`).join(" \u00B7 ")}</div>
   </div>`;
+  const c=cekHariIni();
   return `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;margin-bottom:10px">
     <b style="font-size:13px">\u{1F512} Tutup kas (wajib, hitung manual)</b>
     <div style="font-size:11px;color:#64748b;margin-top:2px">Isi sesuai yang beneran ada. Hasilnya langsung dikirim ke owner.</div>
     <label style="margin:6px 0"><span>Uang TUNAI di laci sekarang (Rp)</span>${inp("shKas","hitung lembar per lembar")}</label>
-    <div style="font-size:12px;color:#64748b;margin-bottom:3px">Cup masuk / restock selama shift (kosongkan kalau tidak ada)</div>${grid("shMasuk_","0")}
-    <div style="font-size:12px;color:#64748b;margin-bottom:3px">Sisa cup kosong sekarang</div>${grid("shCup_","pcs")}
-    ${susu?`<div class="row2"><label style="margin:0"><span>Susu masuk (L)</span>${inp("shSusuMasuk","0")}</label><label style="margin:0"><span>Sisa susu (L)</span>${inp("shSusu","liter")}</label></div>`:""}
+    <div style="font-size:12px;color:#64748b;margin-bottom:3px">Sisa cup kosong sekarang (Pewaris Premium ikut dihitung Pewaris)</div>
+    <div class="row2">${grup.map(g=>`<label style="margin:0 0 6px"><span>${esc(g.nama)} (${g.ket})</span>${inp("shCup_"+idU(g.nama),"pcs")}</label>`).join("")}</div>
+    <div style="font-size:12px;margin-top:4px;line-height:1.6">
+      ${c.kel.length?`\u2705 Pengeluaran hari ini: ${c.kel.length} catatan`:`<span style="color:#b45309">\u26A0\uFE0F Pengeluaran hari ini belum dicatat (es dll). Catat dulu di tab Keluar kalau ada.</span>`}<br>
+      ${c.gratis.length?`\u2705 Jatah gratis: ${c.gratis.length}x tercatat`:`<span style="color:#b45309">\u26A0\uFE0F Jatah gratis belum diinput. Kalau diambil, input dulu di Kasir (metode Gratis).</span>`}
+    </div>
   </div>`;
 }
 function bacaShift(tipe){
   const v=id=>{const el=document.getElementById(id);if(!el)return null;const s=String(el.value).trim();if(s==="")return null;const n=Number(s);return isNaN(n)||n<0?NaN:n;};
-  const cupWajib=pref=>{const o={};for(const u of UKURAN){const x=v(pref+idU(u.nama));if(x==null||isNaN(x))return null;o[u.nama]=x;}return o;};
-  const cupOpsi=pref=>{const o={};for(const u of UKURAN){const x=v(pref+idU(u.nama));o[u.nama]=(x==null||isNaN(x))?0:x;}return o;};
-  const susu=pakaiSusu();
   const kas=v("shKas");
   if(kas==null||isNaN(kas)){alert(tipe==="opening"?"Isi uang kas awal (kembalian di laci). Kalau kosong isi 0.":"Isi jumlah uang TUNAI di laci sekarang.");return false;}
-  const cup=cupWajib("shCup_");
-  if(!cup){alert(tipe==="opening"?"Isi jumlah cup tiap ukuran yang ada sekarang.":"Isi sisa cup tiap ukuran.");return false;}
-  const s=susu?v("shSusu"):null;
-  if(susu&&(s==null||isNaN(s))){alert(tipe==="opening"?"Isi jumlah susu yang ada sekarang (liter).":"Isi sisa susu (liter).");return false;}
-  if(tipe==="opening")return {kasAwal:kas,cup,susu:s};
-  const sm=susu?v("shSusuMasuk"):null;
-  return {kasFisik:kas,cupSisa:cup,cupMasuk:cupOpsi("shMasuk_"),susuSisa:s,susuMasuk:(sm==null||isNaN(sm))?0:sm};
+  const grup=ukuranInfo();
+  if(tipe==="opening"){const cup={};grup.forEach(g=>cup[g.nama]=jatahCup(g.nama));return {kasAwal:kas,cup,susu:null};}
+  const cupSisa={};
+  for(const g of grup){const x=v("shCup_"+idU(g.nama));if(x==null||isNaN(x)){alert("Isi sisa cup "+g.nama+". Kalau habis isi 0.");return false;}cupSisa[g.nama]=x;}
+  return {kasFisik:kas,cupSisa,cupMasuk:{},susuSisa:null,susuMasuk:0};
 }
 function hitungShift(opE,sh,wClose){
-  const a=cfgAnti(),ml=a.ml;
+  const a=cfgAnti();
   const mulai=opE?new Date(opE.waktu):(()=>{const d=new Date(wClose);d.setHours(0,0,0,0);return d;})();
   const sAll=transaksi.filter(t=>{const d=new Date(t.waktu);return d>=mulai&&d<=wClose;});
   const s=sAll.filter(t=>!t.batal);
@@ -1665,30 +1670,25 @@ function hitungShift(opE,sh,wClose){
   const kasHarus=kasAwal+cashJual-kelCash;
   const selisihKas=sh.kasFisik-kasHarus;
   const flags=[];
-  if(!opE)flags.push("Tidak ada data opening (kas awal & stok awal) hari ini");
-  if(Math.abs(selisihKas)>Number(a.tolKas))flags.push("Kas tunai "+(selisihKas<0?"KURANG ":"LEBIH ")+rp(Math.abs(selisihKas)));
+  if(!opE)flags.push("Tidak ada data opening (kas awal) hari ini");
+  if(Math.abs(selisihKas)>Number(a.tolKas))flags.push("Kas tunai "+(selisihKas<0?"KURANG ":"LEBIH ")+rp(Math.abs(selisihKas))+" (kas awal "+rp(kasAwal)+" + jual tunai "+rp(cashJual)+" \u2212 keluar tunai "+rp(kelCash)+" = harusnya "+rp(kasHarus)+", dihitung "+rp(sh.kasFisik)+")");
   const cup={};
-  UKURAN.forEach(u=>{
-    const pakai=s.reduce((x,t)=>x+t.items.filter(i=>i.ukuran===u.nama).reduce((y,i)=>y+i.qty,0),0);
-    const awal=Number((os.cup||{})[u.nama])||0,masuk=Number((sh.cupMasuk||{})[u.nama])||0,sisa=Number((sh.cupSisa||{})[u.nama])||0;
-    const harus=awal+masuk-pakai,sel=sisa-harus;
-    cup[u.nama]={awal,masuk,pakai,harus,sisa,selisih:sel};
-    if(opE&&sel<-Number(a.tolCup))flags.push("Cup "+u.nama+" HILANG "+Math.abs(sel)+" pcs (≈ "+Math.abs(sel)+" gelas terjual tanpa diinput)");
-    else if(opE&&sel>Number(a.tolCup))flags.push("Cup "+u.nama+" LEBIH "+sel+" pcs (cek input cup masuk / stok awal)");
-    if(masuk>0)flags.push("Ada cup masuk "+u.nama+" "+masuk+" pcs — pastikan sesuai kiriman");
+  ukuranInfo().forEach(g=>{
+    const pakai=s.reduce((x,t)=>x+t.items.filter(i=>grupCup(i.ukuran)===g.nama).reduce((y,i)=>y+i.qty,0),0);
+    const awal=jatahCup(g.nama);
+    const sisa=Number((sh.cupSisa||{})[g.nama])||0;
+    const harus=awal-pakai,sel=sisa-harus;
+    cup[g.nama]={awal,masuk:0,pakai,harus,sisa,selisih:sel};
+    const rinci="(jatah "+awal+" \u2212 terjual "+pakai+" = seharusnya sisa "+harus+", dilapor "+sisa+")";
+    if(sel<-Number(a.tolCup))flags.push("Cup "+g.nama+" KURANG "+Math.abs(sel)+" "+rinci);
+    else if(sel>Number(a.tolCup))flags.push("Cup "+g.nama+" LEBIH "+sel+" "+rinci);
   });
-  let susu=null;
-  if(UKURAN.some(u=>Number(ml[u.nama])>0)&&sh.susuSisa!=null){
-    const pakai=s.reduce((x,t)=>x+t.items.reduce((y,i)=>y+i.qty*(Number(ml[i.ukuran])||0),0),0)/1000;
-    const awal=Number(os.susu)||0,masuk=Number(sh.susuMasuk)||0,sisa=Number(sh.susuSisa)||0;
-    const harus=awal+masuk-pakai,sel=sisa-harus;
-    susu={awal,masuk,pakai:+pakai.toFixed(2),harus:+harus.toFixed(2),sisa,selisih:+sel.toFixed(2)};
-    const tol=Math.max(0.3,pakai*Number(a.tolSusu)/100);
-    if(opE&&sel<-tol)flags.push("Susu KURANG "+Math.abs(sel).toFixed(2)+" L dari seharusnya");
-  }
-  const wajib=String(a.keluarWajib||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
-  const belum=wajib.filter(w=>!kelHari.some(e=>String(e.detail||"").toLowerCase().includes(w)));
-  if(belum.length)flags.push("Pengeluaran rutin BELUM dicatat hari ini: "+belum.join(", "));
+  const nGratis=s.filter(t=>t.gratis).length,nDiskon=s.filter(t=>t.diskonNom||t.diskonPersen).length;
+  if(!kelHari.length)flags.push("Tidak ada pengeluaran dicatat hari ini \u2014 memang tidak ada atau belum diinput?");
+  else{const wajib=String(a.keluarWajib||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+    const belum=wajib.filter(w=>!kelHari.some(e=>String(e.detail||"").toLowerCase().includes(w)));
+    if(belum.length)flags.push("Pengeluaran rutin belum dicatat: "+belum.join(", "));}
+  if(!nGratis)flags.push("Jatah gratis tidak ada \u2014 tidak diambil atau tidak diinput?");
   const lalu=new Date(wClose);lalu.setDate(lalu.getDate()-7);const tgL=hariBisnis(lalu);
   const sL=transaksi.filter(t=>!t.batal&&hariBisnis(t.waktu)===tgL);
   const omzetL=sL.reduce((x,t)=>x+t.total,0);
@@ -1696,27 +1696,25 @@ function hitungShift(opE,sh,wClose){
   const shareNow=omzet?cashJual/omzet:0,shareL=omzetL?cashL/omzetL:0;
   if(omzetL>0&&omzet<omzetL*0.7)flags.push("Omzet turun "+Math.round((1-omzet/omzetL)*100)+"% dibanding hari yang sama minggu lalu ("+rp(omzetL)+")");
   if(omzetL>0&&omzet>0&&shareNow-shareL>0.2)flags.push("Porsi bayar TUNAI naik ("+Math.round(shareNow*100)+"% vs minggu lalu "+Math.round(shareL*100)+"%)");
-  const nDiskon=s.filter(t=>t.diskonNom||t.diskonPersen).length,nGratis=s.filter(t=>t.gratis).length;
   if(nBatal>=3)flags.push(nBatal+" transaksi dibatalkan dalam shift ini");
-  return {mulai:mulai.toISOString(),omzet,nTrx:s.length,perMet,cashJual,kelCash,kelTotal:kelHari.reduce((x,e)=>x+e.total,0),nKeluar:kelHari.length,kasAwal,kasHarus,kasFisik:sh.kasFisik,selisihKas,cup,susu,omzetL,nDiskon,nGratis,nBatal,flags};
+  return {mulai:mulai.toISOString(),omzet,nTrx:s.length,perMet,cashJual,kelCash,kelTotal:kelHari.reduce((x,e)=>x+e.total,0),nKeluar:kelHari.length,kasAwal,kasHarus,kasFisik:sh.kasFisik,selisihKas,cup,susu:null,omzetL,nDiskon,nGratis,nBatal,flags};
 }
 function teksClosing(h,nama,waktu){
   const w=new Date(waktu||Date.now());
   const sg=n=>(n>=0?"+":"")+n;
   const L=["\u{1F4CA} *LAPORAN CLOSING* "+w.toLocaleDateString("id-ID",{weekday:"long",day:"2-digit",month:"short"}),
     "Closing: "+nama+" jam "+jamStr(w),"","\u{1F4B0} Omzet: "+rp(h.omzet)+" ("+h.nTrx+" trx)"];
-  Object.entries(h.perMet).forEach(([m,v])=>L.push("  • "+m+": "+rp(v)));
+  Object.entries(h.perMet).forEach(([m,v])=>L.push("  \u2022 "+m+": "+rp(v)));
   L.push("","\u{1F4B5} *Kas tunai*",
-    "  Kas awal "+rp(h.kasAwal)+" + jual tunai "+rp(h.cashJual)+" − keluar tunai "+rp(h.kelCash),
-    "  Harusnya: "+rp(h.kasHarus),"  Fisik: "+rp(h.kasFisik),
-    "  Selisih: "+(h.selisihKas>=0?"+":"−")+rp(Math.abs(h.selisihKas)));
-  L.push("","\u{1F964} *Cup*");
-  Object.entries(h.cup).forEach(([u,c])=>L.push("  "+u+": awal "+c.awal+" + masuk "+c.masuk+" − terjual "+c.pakai+" = harus "+c.harus+" | sisa "+c.sisa+" ("+sg(c.selisih)+")"));
-  if(h.susu)L.push("","\u{1F95B} *Susu (L)*","  awal "+h.susu.awal+" + masuk "+h.susu.masuk+" − pakai "+h.susu.pakai+" = harus "+h.susu.harus+" | sisa "+h.susu.sisa+" ("+sg(h.susu.selisih)+")");
-  if(h.nKeluar!=null)L.push("","\u{1F4B8} Pengeluaran hari ini: "+rp(h.kelTotal||0)+" ("+h.nKeluar+" catatan)");
-  if(h.nDiskon||h.nGratis||h.nBatal)L.push("","Diskon "+h.nDiskon+"x · Gratis "+h.nGratis+"x · Batal "+h.nBatal+"x");
+    "  Kas awal "+rp(h.kasAwal)+" + jual tunai "+rp(h.cashJual)+" \u2212 keluar tunai "+rp(h.kelCash),
+    "  = Harusnya di laci: "+rp(h.kasHarus),"  Dihitung karyawan: "+rp(h.kasFisik),
+    "  Selisih: "+(h.selisihKas>=0?"+":"\u2212")+rp(Math.abs(h.selisihKas)));
+  L.push("","\u{1F964} *Cup* (jatah \u2212 terjual = harus sisa | dilapor)");
+  Object.entries(h.cup).forEach(([u,c])=>L.push("  "+u+": "+c.awal+" \u2212 "+c.pakai+" = "+c.harus+" | "+c.sisa+" ("+sg(c.selisih)+")"));
+  L.push("","\u{1F4B8} Pengeluaran: "+rp(h.kelTotal||0)+" ("+(h.nKeluar||0)+" catatan) \u00B7 \u{1F381} Jatah gratis: "+(h.nGratis||0)+"x");
+  if(h.nDiskon||h.nBatal)L.push("Diskon "+h.nDiskon+"x \u00B7 Batal "+h.nBatal+"x");
   if(h.omzetL)L.push("Minggu lalu (hari sama): "+rp(h.omzetL));
-  L.push("",h.flags.length?"⚠️ *PERLU DICEK:*\n"+h.flags.map(f=>"• "+f).join("\n"):"✅ Semua cocok, aman.");
+  L.push("",h.flags.length?"\u26A0\uFE0F *PERLU DICEK:*\n"+h.flags.map(f=>"\u2022 "+f).join("\n"):"\u2705 Semua cocok, aman.");
   return L.join("\n");
 }
 function lihatClosing(id){
@@ -1732,7 +1730,7 @@ function ambilLokasi(){
   navigator.geolocation.getCurrentPosition(p=>{
     absenLok={lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),akurasi:Math.round(p.coords.accuracy)};
     const el=document.getElementById("aLok");if(el)el.textContent="\u{1F4CD} Lokasi terdeteksi (±"+absenLok.akurasi+" m)";
-  },()=>{const el=document.getElementById("aLok");if(el)el.textContent="\u{1F4CD} Lokasi tidak diizinkan — owner akan dapat notif.";},
+  },()=>{const el=document.getElementById("aLok");if(el)el.textContent="\u{1F4CD} Lokasi tidak terdeteksi (tidak apa-apa, yang penting foto).";},
   {enableHighAccuracy:true,timeout:15000,maximumAge:60000});
 }
 function jarakM(a,b){const R=6371000,r=x=>x*Math.PI/180;const dLat=r(b.lat-a.lat),dLng=r(b.lng-a.lng);
@@ -1749,7 +1747,7 @@ function cekJamServer(e){
 }
 
 /* ---------- Panel kontrol di Laporan ---------- */
-const IKON_ALERT={mingguan:"\u{1F4CA}",batal:"❌",diskon:"\u{1F4B8}",gratis:"\u{1F381}",absen:"⛔",telat:"⏰",closing:"\u{1F4CA}",lokasi:"\u{1F4CD}",sepi:"⚠️",jam:"\u{1F552}",keluar:"\u{1F4B8}",hapus:"\u{1F5D1}️",tes:"✅"};
+const IKON_ALERT={harian:"\u{1F4CB}",apresiasi:"\u{1F44F}",foto:"\u{1F4F7}",mingguan:"\u{1F4CA}",batal:"❌",diskon:"\u{1F4B8}",gratis:"\u{1F381}",absen:"⛔",telat:"⏰",closing:"\u{1F4CA}",lokasi:"\u{1F4CD}",sepi:"⚠️",jam:"\u{1F552}",keluar:"\u{1F4B8}",hapus:"\u{1F5D1}️",tes:"✅"};
 function htmlKontrol(rentang){
   const al=alertList.filter(x=>dalamRentang(x.waktu,rentang));
   const closings=absen.filter(x=>x.tipe==="closing"&&x.hasil&&dalamRentang(x.waktu,rentang)).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));
@@ -1802,9 +1800,10 @@ function htmlAnti(){
       ${num("anRadius",a.radius,"Radius absen (meter)")}
     </div>
     <label style="margin:0 0 6px"><span>Pengeluaran rutin wajib dicatat tiap hari (pisah koma)</span><input id="anKelWajib" value="${esc(a.keluarWajib)}" placeholder="mis. es, gas"></label>
-    <b style="font-size:13px;display:block;margin:8px 0 6px">\u{1F95B} Takaran susu per cup (ml)</b>
-    <div class="row2">${UKURAN.map(u=>num("anMl_"+idU(u.nama),Number(a.ml[u.nama])||"",esc(u.nama)+" (ml)")).join("")}</div>
-    <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">Kosongkan kalau belum mau ngitung susu (cup & kas tetap dicek).</div>
+    <b style="font-size:13px;display:block;margin:8px 0 6px">\u{1F964} Jatah cup per hari</b>
+    <div class="row2">${ukuranInfo().map(g=>num("anJt_"+idU(g.nama),jatahCup(g.nama),esc(g.nama)+" ("+g.ket+")")).join("")}</div>
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">Pewaris Premium ikut dihitung Pewaris. Closing: jatah \u2212 terjual = seharusnya sisa.</div>
+    ${num("anIngat",a.ingat||10,"Pengingat di HP sebelum opening & closing (menit)")}
     <b style="font-size:13px;display:block;margin:8px 0 6px">\u{1F4CD} Lokasi outlet (absen wajib di sini)</b>
     ${Object.entries(CABANG).map(([kd,c])=>{const l=a.lokasi[kd];return `<div style="display:flex;gap:6px;align-items:center;padding:4px 0">
       <span style="flex:1;font-size:12px">${esc(c.nama)}</span>
@@ -1822,7 +1821,7 @@ function pakaiPosisiIni(kd){
 function simpanAnti(diam){
   const g=id=>(document.getElementById(id)||{}).value;
   const n=(id,d)=>{const v=Number(g(id));return isNaN(v)||g(id)===""?d:v;};
-  const ml={};UKURAN.forEach(u=>{const v=Number(g("anMl_"+idU(u.nama)));if(v>0)ml[u.nama]=v;});
+  const ml=cfgAnti().ml||{};
   const lokasi={};
   for(const kd of Object.keys(CABANG)){const s=String(g("anLok_"+kd)||"").trim();if(!s)continue;
     const p=s.split(",").map(x=>Number(x.trim()));
@@ -1837,7 +1836,8 @@ function simpanAnti(diam){
   KONFIG.anti={wa,grup,apikey:String(g("anKey")||"").trim(),relay:String(g("anRelay")||"").trim(),
     telat:n("anTelat",5),telatTutup:n("anTelatTutup",30),sepi:n("anSepi",90),onlineSepi:n("anOnline",180),
     keluarWajib:String(g("anKelWajib")||"").trim(),tolKas:n("anTolKas",10000),tolCup:n("anTolCup",2),tolSusu:n("anTolSusu",5),
-    maxKeluar:n("anMaxKel",100000),radius:n("anRadius",150),ml,lokasi};
+    maxKeluar:n("anMaxKel",100000),radius:n("anRadius",150),ml,lokasi,ingat:n("anIngat",10),
+    jatahCup:Object.fromEntries(ukuranInfo().map(x=>[x.nama,n("anJt_"+idU(x.nama),100)]))};
   KONFIG.jadwal=jadwal;simpanKonfig();
   if(!diam)alert("✅ Pengaturan alert tersimpan & aktif di semua HP.");
   return true;
@@ -1928,10 +1928,12 @@ window.addEventListener("online",()=>{if(db&&!ulangSyncTimer)setTimeout(mulaiSyn
 /* ==================== v2.5: ANALISIS TAMBAHAN ====================
    Cuma nambah kartu baru. Bagian laporan/beranda yang lama tidak diubah. */
 function ukuranInfo(){
-  // urutkan dari yang paling murah: pertama = cup kecil, terakhir = cup gede
-  const u=[...UKURAN].sort((a,b)=>(a.tambah||0)-(b.tambah||0));
-  return u.map((x,i)=>({nama:x.nama,ket:u.length<2?"cup":(i===0?"cup kecil":(i===u.length-1?"cup gede":"cup sedang"))}));
+  // kelompok cup dari kata pertama nama ukuran: "Pewaris Premium" ikut "Pewaris"
+  const g={};UKURAN.forEach(u=>{const k=grupCup(u.nama);g[k]=Math.min(g[k]==null?1e12:g[k],u.tambah||0);});
+  const arr=Object.keys(g).sort((a,b)=>g[a]-g[b]);
+  return arr.map((k,i)=>({nama:k,ket:arr.length<2?"cup":(i===0?"cup kecil":(i===arr.length-1?"cup gede":"cup sedang"))}));
 }
+
 function jamBuka(){
   const j=jadwalCB(),b=Math.floor(menitDari(j.buka)/60);let t=Math.ceil(menitDari(j.tutup)/60);if(t<=b)t+=24;
   const h=[];for(let x=b;x<t;x++)h.push(x%24);return h.length?h:[...Array(24).keys()];
@@ -1972,7 +1974,7 @@ function htmlJarangLaku(){
 function htmlCupHarian(f){
   const uk=ukuranInfo();if(!uk.length)return "";
   const per={},tot={};uk.forEach(u=>tot[u.nama]=0);
-  f.forEach(t=>{const h=hariBisnis(t.waktu);if(!per[h])per[h]={};t.items.forEach(x=>{if(tot[x.ukuran]==null)return;per[h][x.ukuran]=(per[h][x.ukuran]||0)+x.qty;tot[x.ukuran]+=x.qty;});});
+  f.forEach(t=>{const h=hariBisnis(t.waktu);if(!per[h])per[h]={};t.items.forEach(x=>{const gk=grupCup(x.ukuran);if(tot[gk]==null)return;per[h][gk]=(per[h][gk]||0)+x.qty;tot[gk]+=x.qty;});});
   const hari=Object.keys(per).sort().reverse().slice(0,31);
   const maxH=Math.max(1,...hari.map(h=>uk.reduce((s,u)=>s+(per[h][u.nama]||0),0)));
   const warna=["#16a34a","#2563eb","#9333ea"];
@@ -2085,7 +2087,7 @@ function htmlBanding(rentang){
     const d=banding.data[kd]||{trx:[],absen:[]};
     const sah=d.trx.filter(t=>!t.batal),batal=d.trx.filter(t=>t.batal);
     const omzet=sah.reduce((s,t)=>s+t.total,0),on=sah.filter(t=>METODE_ONLINE.includes(t.metode)).reduce((s,t)=>s+t.total,0);
-    const cup={};uk.forEach(u=>cup[u.nama]=0);sah.forEach(t=>t.items.forEach(x=>{if(cup[x.ukuran]!=null)cup[x.ukuran]+=x.qty;}));
+    const cup={};uk.forEach(u=>cup[u.nama]=0);sah.forEach(t=>t.items.forEach(x=>{const gk=grupCup(x.ukuran);if(cup[gk]!=null)cup[gk]+=x.qty;}));
     const cls=d.absen.filter(a=>a.tipe==="closing"&&a.hasil);
     const selKas=cls.reduce((s,a)=>s+(a.hasil.selisihKas||0),0),temuan=cls.reduce((s,a)=>s+((a.hasil.flags||[]).length),0);
     const telat=d.absen.filter(a=>(a.flag||[]).some(f=>/^Telat/.test(f))).length;
@@ -2165,7 +2167,7 @@ async function hitungMingguan(akhir){
     const sah=trx.filter(t=>!t.batal),batal=trx.filter(t=>t.batal);
     const omzet=sah.reduce((s,t)=>s+t.total,0),laba=sah.reduce((s,t)=>s+(t.laba||0),0),keluar=kel.reduce((s,e)=>s+(e.total||0),0);
     const on=sah.filter(t=>METODE_ONLINE.includes(t.metode)).reduce((s,t)=>s+t.total,0);
-    const cup={};uk.forEach(u=>cup[u.nama]=0);sah.forEach(t=>t.items.forEach(x=>{if(cup[x.ukuran]!=null)cup[x.ukuran]+=x.qty;}));
+    const cup={};uk.forEach(u=>cup[u.nama]=0);sah.forEach(t=>t.items.forEach(x=>{const gk=grupCup(x.ukuran);if(cup[gk]!=null)cup[gk]+=x.qty;}));
     const qty={};sah.forEach(t=>t.items.forEach(x=>qty[x.nama]=(qty[x.nama]||0)+x.qty));
     const laris=Object.entries(qty).sort((a,b)=>b[1]-a[1]).slice(0,3);
     const jarang=produk.filter(p=>p.aktif!==false&&!laris.some(l=>l[0]===p.nama)).map(p=>[p.nama,qty[p.nama]||0]).sort((a,b)=>a[1]-b[1]).slice(0,3);
@@ -2267,6 +2269,115 @@ function htmlTombolMingguan(){
   if(CB!=="c1")return "";
   return `<div class="pad"><button class="btn btn-g" onclick="lihatMingguan()">\u{1F4E8} Laporan mingguan semua cabang (lihat / kirim)</button></div>`;
 }
+
+/* ==================== v2.9: PENGINGAT DI APP + RINGKASAN HARIAN ==================== */
+function popupPengingat(judul,isi,warna){
+  let el=document.getElementById("pengingat");
+  if(!el){el=document.createElement("div");el.id="pengingat";el.style.cssText="position:fixed;left:10px;right:10px;top:10px;z-index:9999;max-width:520px;margin:0 auto";document.body.appendChild(el);}
+  const id="p"+Date.now();
+  el.insertAdjacentHTML("beforeend",`<div id="${id}" style="background:#fff;border-left:6px solid ${warna||'#f59e0b'};border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px 14px;margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">${judul}</b><span style="cursor:pointer;font-size:18px;line-height:1" onclick="document.getElementById('${id}').remove()">\u2715</span></div>
+    <div style="font-size:13px;color:#334155;margin-top:4px;line-height:1.5">${isi}</div>
+    <button class="btn btn-b btn-sm" style="margin-top:8px" onclick="document.getElementById('${id}').remove()">Oke, siap</button></div>`);
+  try{bunyi();}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate([300,150,300]);}catch(e){}
+  try{if(document.hidden&&"Notification" in window&&Notification.permission==="granted")new Notification(judul.replace(/<[^>]+>/g,""),{body:isi.replace(/<[^>]+>/g,"").slice(0,180)});}catch(e){}
+}
+function sekali(kunci,f){const k="ingat_"+kunci;if(localStorage.getItem(k))return;localStorage.setItem(k,"1");f();}
+function cekPengingat(){
+  try{
+    const j=jadwalCB();if(!j.pantau)return;
+    const a=cfgAnti(),ing=Math.max(1,Number(a.ingat||10));
+    const now=new Date(),m=menitBisnis(now,j),ij=infoJadwal(j),hb=hariBisnis(now,j);
+    const hari=absen.filter(x=>hariBisnis(x.waktu,j)===hb);
+    const op=hari.filter(x=>x.tipe==="opening").sort((x,y)=>new Date(x.waktu)-new Date(y.waktu)),cl=hari.some(x=>x.tipe==="closing");
+    const kk=CB+"_"+hb;
+    if(!op.length&&m>=ij.buka-ing&&m<ij.buka)
+      sekali("op1_"+kk,()=>popupPengingat("\u23F0 "+(ij.buka-m)+" menit lagi jam buka ("+j.buka+")","Jangan lupa <b>absen opening</b> + isi kas awal di tab Absen."));
+    if(!op.length&&m>=ij.buka&&m<ij.buka+60)
+      sekali("op2_"+kk,()=>popupPengingat("\u26D4 Sudah jam buka, belum ada absen opening","Segera absen opening di tab Absen. Lewat "+(a.telat||5)+" menit tercatat telat.","#ef4444"));
+    if(op.length&&!cl&&m>=ij.tutup-ing&&m<ij.tutup+120){
+      const c=cekHariIni();
+      sekali("cl_"+kk,()=>popupPengingat("\u{1F514} "+(m<ij.tutup?(ij.tutup-m)+" menit lagi waktu closing ("+j.tutup+")":"Sudah waktunya closing"),
+        `Sebelum absen closing, cek dulu:<br>
+        ${c.kel.length?"\u2705":"\u26A0\uFE0F"} Pengeluaran hari ini (es dll): <b>${c.kel.length} catatan</b>${c.kel.length?"":" \u2014 catat di tab Keluar"}<br>
+        ${c.gratis.length?"\u2705":"\u26A0\uFE0F"} Jatah gratis: <b>${c.gratis.length}x</b>${c.gratis.length?"":" \u2014 input di Kasir (metode Gratis)"}<br>
+        \u{1F964} Hitung sisa cup <b>${ukuranInfo().map(g=>g.nama).join(" & ")}</b><br>
+        \u{1F4B5} Hitung uang tunai di laci`));
+    }
+    if(op.length&&!cl&&m<ij.tutup&&Number(a.onlineSepi)>0){
+      const tOpen=new Date(op[0].waktu).getTime();
+      const on=transaksi.filter(t=>!t.batal&&METODE_ONLINE.includes(t.metode)&&hariBisnis(t.waktu,j)===hb).map(t=>new Date(t.waktu).getTime());
+      const akhir=Math.max(tOpen,...on),diam=(now-akhir)/60000;
+      if(diam>=Number(a.onlineSepi))
+        sekali("on_"+kk+"_"+Math.floor(akhir/(Number(a.onlineSepi)*60000)),()=>popupPengingat("\u{1F6F5} "+Math.round(diam/60*10)/10+" jam tanpa order online",
+          "Cek aplikasi <b>GoFood, GrabFood & ShopeeFood</b>: toko masih BUKA? Tablet/HP merchant nyala? Tidak tutup sementara?"));
+    }
+  }catch(e){console.warn("pengingat",e);}
+}
+setInterval(cekPengingat,60000);setTimeout(cekPengingat,8000);
+
+/* ----- Ringkasan harian semua cabang ke grup (tiap pagi mulai 07.15, untuk hari kemarin) ----- */
+async function hitungHarian(tgl){
+  const hasil=[],uk=ukuranInfo();
+  for(const [kd,c] of Object.entries(CABANG)){
+    const j=jadwalCB(kd),ij=infoJadwal(j);
+    const awal=new Date(new Date(tgl+"T00:00:00").getTime()+ij.mulai*60000),akhir=new Date(awal.getTime()+86400000);
+    const base=db.collection("toko").doc(kd),sI=awal.toISOString(),eI=akhir.toISOString();
+    const [ts,as,ks]=await Promise.all([
+      base.collection("transaksi").where("waktu",">=",sI).where("waktu","<",eI).get(),
+      base.collection("absen").where("waktu",">=",sI).where("waktu","<",eI).get(),
+      base.collection("pengeluaran").where("waktu",">=",new Date(tgl+"T00:00:00").toISOString()).where("waktu","<",new Date(new Date(tgl+"T00:00:00").getTime()+86400000).toISOString()).get()]);
+    const trx=ts.docs.map(d=>d.data()),abs=as.docs.map(d=>{const a=d.data();delete a.foto;return a;}),kel=ks.docs.map(d=>d.data());
+    const sah=trx.filter(t=>!t.batal),batal=trx.filter(t=>t.batal);
+    const omzet=sah.reduce((s,t)=>s+t.total,0),laba=sah.reduce((s,t)=>s+(t.laba||0),0),keluar=kel.reduce((s,e)=>s+(e.total||0),0);
+    const op=abs.filter(a=>a.tipe==="opening").sort((x,y)=>x.waktu<y.waktu?-1:1),cl=abs.filter(a=>a.tipe==="closing");
+    const ch=cl.find(a=>a.hasil);
+    const tgt=targetCB(kd);
+    const masalah=[],baik=[];
+    if(!op.length)masalah.push("tidak ada absen opening");
+    if(op.length&&!cl.length)masalah.push("tidak ada absen closing");
+    if(cl.length&&!ch)masalah.push("closing tanpa laporan kas & cup");
+    abs.forEach(a=>(a.flag||[]).forEach(f=>{if(/^(Telat|Pulang awal)/.test(f))masalah.push((a.nama||"-").trim()+" "+f.toLowerCase());if(/^Closing lebih/.test(f))baik.push((a.nama||"-").trim()+" "+f.toLowerCase());}));
+    if(ch)(ch.hasil.flags||[]).forEach(f=>masalah.push(f.replace(/ \(.*\)$/,"")));
+    if(batal.length)masalah.push("batal "+batal.length+"x ("+rp(batal.reduce((s,t)=>s+t.total,0))+")");
+    if(tgt&&omzet>=tgt)baik.push("target tercapai "+Math.round(omzet/tgt*100)+"%");
+    hasil.push({kd,nama:c.nama,omzet,n:sah.length,labaB:laba-keluar,tgt,masalah,baik,op:op[0]});
+  }
+  return hasil;
+}
+function susunHarian(tgl,hasil){
+  const hari=new Date(tgl+"T12:00:00").toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const rk=[...hasil].sort((a,b)=>b.omzet-a.omzet),tot=rk.reduce((s,h)=>s+h.omzet,0),n=rk.reduce((s,h)=>s+h.n,0),lb=rk.reduce((s,h)=>s+h.labaB,0);
+  const L=["\u{1F4CB} *RINGKASAN HARIAN SUSU RAKYAT*",hari,"","\u{1F4B0} Total omzet *"+rp(tot)+"* ("+n+" trx)","\u{1F4C8} Laba bersih "+(lb<0?"\u2212":"")+rp(Math.abs(lb)),"","\u{1F3C6} *Per cabang*"];
+  rk.forEach((h,i)=>L.push((i+1)+". "+h.nama+" \u2014 "+rp(h.omzet)+(h.tgt?(h.omzet>=h.tgt?" \u2705":" \u274C")+" target "+Math.round(h.omzet/h.tgt*100)+"%":"")));
+  const ms=rk.filter(h=>h.masalah.length),aman=rk.filter(h=>!h.masalah.length);
+  if(ms.length){L.push("","\u26A0\uFE0F *Perlu dicek*");ms.forEach(h=>L.push("\u2022 *"+h.nama+"*: "+h.masalah.join("; ")));}
+  if(aman.length)L.push("","\u2705 Aman: "+aman.map(h=>h.nama).join(", "));
+  const bg=rk.filter(h=>h.baik.length);
+  if(bg.length){L.push("","\u{1F44F} *Apresiasi*");bg.forEach(h=>L.push("\u2022 "+h.nama+": "+h.baik.join("; ")));}
+  return L.join("\n");
+}
+let lagiHarian=false;
+async function cekHarian(){
+  try{
+    if(!db||!navigator.onLine||!waAktif()||lagiHarian)return;
+    const now=new Date();if(now.getHours()*60+now.getMinutes()<7*60+15)return;
+    const kem=new Date(now);kem.setDate(kem.getDate()-1);const tgl=tglStr(kem),key="harian-"+tgl;
+    if(localStorage.getItem("harianCek")===key)return;
+    lagiHarian=true;
+    const refA=db.collection("toko").doc("c1").collection("alert").doc(key);
+    const ada=await refA.get();
+    if(!ada.exists){
+      const teks=susunHarian(tgl,await hitungHarian(tgl));
+      const baru=await db.runTransaction(async tx=>{const x=await tx.get(refA);if(x.exists)return false;tx.set(refA,{id:key,jenis:"harian",waktu:new Date().toISOString(),cabang:"c1",oleh:namaKasir(),teks:teks.slice(0,1500)});return true;});
+      if(baru)await kirimTeksWA(teks);
+    }
+    localStorage.setItem("harianCek",key);
+  }catch(e){console.warn("harian",e);}
+  lagiHarian=false;
+}
+setInterval(cekHarian,20*60000);setTimeout(cekHarian,50000);
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}
