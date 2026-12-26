@@ -1336,6 +1336,7 @@ function viewAbsen(){
     <button class="btn btn-h" onclick="mulaiAbsen('opening')">\u{1F305} Absen Opening</button>
     <button class="btn btn-b" onclick="mulaiAbsen('closing')">\u{1F303} Absen Closing</button>
   </div>
+  ${htmlTombolTutup()}
   <div class="card" style="margin-top:10px">
     <label style="margin:0"><span>Lihat tanggal</span>
       <input type="date" value="${pilih}" max="${hariIni}" onchange="absenTgl=this.value;render()"></label>
@@ -1465,6 +1466,8 @@ function jepretAbsen(){
   if(hasil)alertOwner("closing",teksClosing(hasil,nama,now),"closing-"+hariBisnis(now,j));
   try{if("Notification" in window&&Notification.permission==="default")Notification.requestPermission();}catch(e){}
   alert("\u2705 Absen "+(absenTipe==="opening"?"opening":"closing")+" tersimpan untuk "+nama+(hasil?"\nLaporan closing sudah dikirim ke owner.":""));
+  if(absenTipe==="opening")popupPengingat("\u{1F305} Selamat bekerja, "+esc(nama)+"!","\u{1F9F9} Pastikan booth bersih & rapi<br>\u{1F964} Cup siap: <b>"+ukuranInfo().map(g=>jatahCup(g.nama)+" "+g.nama).join(" & ")+"</b><br>\u{1F4DD} Semua penjualan wajib diinput di Kasir","#16a34a");
+  else popupPengingat("\u{1F303} Terima kasih, "+esc(nama)+"!","\u{1F9F9} Bersihkan booth, matikan alat & kunci sebelum pulang. Hati-hati di jalan \u{1F64F}","#2563eb");
 }
 function lihatFotoAbsen(id){
   const a=absen.find(x=>x.id===id);if(!a)return;
@@ -1487,7 +1490,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="2.9";
+const APP_VERSI="3.0";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1747,7 +1750,7 @@ function cekJamServer(e){
 }
 
 /* ---------- Panel kontrol di Laporan ---------- */
-const IKON_ALERT={harian:"\u{1F4CB}",apresiasi:"\u{1F44F}",foto:"\u{1F4F7}",mingguan:"\u{1F4CA}",batal:"❌",diskon:"\u{1F4B8}",gratis:"\u{1F381}",absen:"⛔",telat:"⏰",closing:"\u{1F4CA}",lokasi:"\u{1F4CD}",sepi:"⚠️",jam:"\u{1F552}",keluar:"\u{1F4B8}",hapus:"\u{1F5D1}️",tes:"✅"};
+const IKON_ALERT={tutup:"\u23F8\uFE0F",harian:"\u{1F4CB}",apresiasi:"\u{1F44F}",foto:"\u{1F4F7}",mingguan:"\u{1F4CA}",batal:"❌",diskon:"\u{1F4B8}",gratis:"\u{1F381}",absen:"⛔",telat:"⏰",closing:"\u{1F4CA}",lokasi:"\u{1F4CD}",sepi:"⚠️",jam:"\u{1F552}",keluar:"\u{1F4B8}",hapus:"\u{1F5D1}️",tes:"✅"};
 function htmlKontrol(rentang){
   const al=alertList.filter(x=>dalamRentang(x.waktu,rentang));
   const closings=absen.filter(x=>x.tipe==="closing"&&x.hasil&&dalamRentang(x.waktu,rentang)).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));
@@ -2273,10 +2276,11 @@ function htmlTombolMingguan(){
 /* ==================== v2.9: PENGINGAT DI APP + RINGKASAN HARIAN ==================== */
 function popupPengingat(judul,isi,warna){
   let el=document.getElementById("pengingat");
-  if(!el){el=document.createElement("div");el.id="pengingat";el.style.cssText="position:fixed;left:10px;right:10px;top:10px;z-index:9999;max-width:520px;margin:0 auto";document.body.appendChild(el);}
+  if(!el){el=document.createElement("div");el.id="pengingat";el.style.cssText="position:fixed;left:10px;right:10px;top:10px;z-index:9999;max-width:520px;margin:0 auto;max-height:85vh;overflow-y:auto;-webkit-overflow-scrolling:touch";document.body.appendChild(el);}
   const id="p"+Date.now();
-  el.insertAdjacentHTML("beforeend",`<div id="${id}" style="background:#fff;border-left:6px solid ${warna||'#f59e0b'};border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px 14px;margin-bottom:8px">
-    <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">${judul}</b><span style="cursor:pointer;font-size:18px;line-height:1" onclick="document.getElementById('${id}').remove()">\u2715</span></div>
+  if(!document.getElementById("animPop")){const st=document.createElement("style");st.id="animPop";st.textContent="@keyframes popMasuk{0%{transform:translateY(-120%) scale(.9);opacity:0}70%{transform:translateY(6px) scale(1.02);opacity:1}100%{transform:none}}@keyframes popGoyang{0%,100%{transform:rotate(0)}25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}";document.head.appendChild(st);}
+  el.insertAdjacentHTML("beforeend",`<div id="${id}" style="animation:popMasuk .45s ease-out;background:#fff;border-left:6px solid ${warna||'#f59e0b'};border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px 14px;margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;display:inline-block;animation:popGoyang .6s ease-in-out 2">${judul}</b><span style="cursor:pointer;font-size:18px;line-height:1" onclick="document.getElementById('${id}').remove()">\u2715</span></div>
     <div style="font-size:13px;color:#334155;margin-top:4px;line-height:1.5">${isi}</div>
     <button class="btn btn-b btn-sm" style="margin-top:8px" onclick="document.getElementById('${id}').remove()">Oke, siap</button></div>`);
   try{bunyi();}catch(e){}
@@ -2293,7 +2297,7 @@ function cekPengingat(){
     const op=hari.filter(x=>x.tipe==="opening").sort((x,y)=>new Date(x.waktu)-new Date(y.waktu)),cl=hari.some(x=>x.tipe==="closing");
     const kk=CB+"_"+hb;
     if(!op.length&&m>=ij.buka-ing&&m<ij.buka)
-      sekali("op1_"+kk,()=>popupPengingat("\u23F0 "+(ij.buka-m)+" menit lagi jam buka ("+j.buka+")","Jangan lupa <b>absen opening</b> + isi kas awal di tab Absen."));
+      sekali("op1_"+kk,()=>popupPengingat("\u23F0 "+(ij.buka-m)+" menit lagi jam buka ("+j.buka+")","Jangan lupa <b>absen opening</b> + isi kas awal di tab Absen.<br>\u{1F964} Mulai dengan <b>100 cup Perintis & 100 cup Pewaris</b>.<br>\u{1F9F9} Cek kebersihan booth sebelum buka."));
     if(!op.length&&m>=ij.buka&&m<ij.buka+60)
       sekali("op2_"+kk,()=>popupPengingat("\u26D4 Sudah jam buka, belum ada absen opening","Segera absen opening di tab Absen. Lewat "+(a.telat||5)+" menit tercatat telat.","#ef4444"));
     if(op.length&&!cl&&m>=ij.tutup-ing&&m<ij.tutup+120){
@@ -2302,7 +2306,8 @@ function cekPengingat(){
         `Sebelum absen closing, cek dulu:<br>
         ${c.kel.length?"\u2705":"\u26A0\uFE0F"} Pengeluaran hari ini (es dll): <b>${c.kel.length} catatan</b>${c.kel.length?"":" \u2014 catat di tab Keluar"}<br>
         ${c.gratis.length?"\u2705":"\u26A0\uFE0F"} Jatah gratis: <b>${c.gratis.length}x</b>${c.gratis.length?"":" \u2014 input di Kasir (metode Gratis)"}<br>
-        \u{1F964} Hitung sisa cup <b>${ukuranInfo().map(g=>g.nama).join(" & ")}</b><br>
+        \u{1F964} Hitung sisa cup <b>${ukuranInfo().map(g=>g.nama).join(" & ")}</b> (dari jatah ${ukuranInfo().map(g=>jatahCup(g.nama)).join(" & ")}, habis berapa)<br>
+        \u{1F9F9} Bersihkan booth sebelum pulang<br>
         \u{1F4B5} Hitung uang tunai di laci`));
     }
     if(op.length&&!cl&&m<ij.tutup&&Number(a.onlineSepi)>0){
@@ -2378,6 +2383,91 @@ async function cekHarian(){
   lagiHarian=false;
 }
 setInterval(cekHarian,20*60000);setTimeout(cekHarian,50000);
+
+/* ==================== v3.0: PENGINGAT TAMBAHAN (sholat, makan, kebersihan, sepi) ==================== */
+/* Waktu sholat Kab. Bekasi (Cikarang), metode Kemenag: Isya 18°, Asar Syafi'i, ihtiyat +2 menit */
+const LOKASI_SHOLAT={lat:-6.26,lng:107.15,tz:7};
+function waktuSholat(tgl){
+  const d2r=Math.PI/180,r2d=180/Math.PI,{lat,lng,tz}=LOKASI_SHOLAT;
+  const y=tgl.getFullYear(),mo=tgl.getMonth()+1,da=tgl.getDate();
+  const A=Math.floor((14-mo)/12),Y=y+4800-A,M=mo+12*A-3;
+  const jd=da+Math.floor((153*M+2)/5)+365*Y+Math.floor(Y/4)-Math.floor(Y/100)+Math.floor(Y/400)-32045-0.5-lng/360;
+  const D=jd-2451545,fa=x=>((x%360)+360)%360;
+  const g=fa(357.529+0.98560028*D)*d2r,q=fa(280.459+0.98564736*D);
+  const L=fa(q+1.915*Math.sin(g)+0.020*Math.sin(2*g))*d2r,e=(23.439-0.00000036*D)*d2r;
+  const ra=(((Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L))*r2d/15)%24)+24)%24;
+  const decl=Math.asin(Math.sin(e)*Math.sin(L)),eqt=q/15-ra;
+  const noon=12-(((eqt%24)+36)%24-12)+tz-lng/15;
+  const T=a=>Math.acos((-Math.sin(a*d2r)-Math.sin(decl)*Math.sin(lat*d2r))/(Math.cos(decl)*Math.cos(lat*d2r)))*r2d/15;
+  const asrA=-Math.atan(1/(1+Math.tan(Math.abs(lat*d2r-decl))))*r2d;
+  const jam=h=>{const mnt=Math.round(h*60)+2;const x=new Date(tgl);x.setHours(0,0,0,0);x.setMinutes(mnt);return x;};
+  return {Zuhur:jam(noon),Asar:jam(noon+T(asrA)),Maghrib:jam(noon+T(0.833)),Isya:jam(noon+T(18))};
+}
+function kabarGrup(alasan){
+  if(!alasan){
+    const pil=["\u{1F54C} Sholat","\u{1F371} Makan","\u{1F4E6} Ambil stok / belanja","\u{1F6BB} Ke toilet","\u{1F327}\uFE0F Hujan deras","\u26A1 Listrik / alat rusak"];
+    modal(`<div><b style="font-size:15px">\u23F8\uFE0F Tutup sementara</b>
+      <div style="font-size:12px;color:#64748b;margin:4px 0 10px">Pilih alasannya. Grup direksi langsung dikabari.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${pil.map(x=>`<button class="btn btn-g" style="font-size:13px" onclick="tutupModal();kabarGrup('${x}')">${x}</button>`).join("")}</div>
+      <input id="tsLain" placeholder="Alasan lain (ketik)" style="margin-top:10px">
+      <button class="btn btn-h" style="margin-top:8px" onclick="const v=document.getElementById('tsLain').value.trim();if(!v){alert('Pilih atau ketik alasannya');return;}tutupModal();kabarGrup(v)">Kirim alasan lain</button>
+      <button class="btn btn-g" style="margin-top:8px" onclick="tutupModal()">Batal</button></div>`);
+    return;
+  }
+  const nama=namaKasir(),ket=alasan.replace(/^\S+\s/,"");
+  kirimWAOwner("\u23F8\uFE0F TUTUP SEMENTARA\nAlasan: "+ket+"\nOleh: "+nama+" \u00B7 jam "+jamStr(new Date()));
+  logAksi("tutup","Tutup sementara: "+ket);
+  localStorage.setItem("tutupSejak_"+CB,JSON.stringify({t:Date.now(),ket}));
+  render();
+  popupPengingat("\u2705 Grup direksi sudah dikabari","Tutup sementara: <b>"+esc(ket)+"</b>. Kalau sudah balik, tekan <b>\u25B6\uFE0F Booth sudah buka lagi</b> di tab Absen.","#16a34a");
+}
+function bukaLagi(){
+  let d=null;try{d=JSON.parse(localStorage.getItem("tutupSejak_"+CB)||"null");}catch(e){}
+  localStorage.removeItem("tutupSejak_"+CB);
+  const lama=d?Math.round((Date.now()-d.t)/60000):null;
+  kirimWAOwner("\u25B6\uFE0F BUKA LAGI\n"+namaKasir()+" \u00B7 jam "+jamStr(new Date())+(d?"\nTadi tutup "+lama+" menit ("+d.ket+")":""));
+  logAksi("tutup","Buka lagi"+(d?" setelah "+lama+" menit":""));
+  render();popupPengingat("\u25B6\uFE0F Booth buka lagi","Grup sudah dikabari. Semangat jualan lagi! \u{1F4AA}","#16a34a");
+}
+function htmlTombolTutup(){
+  let d=null;try{d=JSON.parse(localStorage.getItem("tutupSejak_"+CB)||"null");}catch(e){}
+  if(d)return `<div class="pad" style="margin-top:8px"><div style="background:#fef3c7;border-radius:10px;padding:8px 10px;font-size:13px;margin-bottom:6px">\u23F8\uFE0F Booth tutup sementara sejak ${jamStr(d.t)} (${esc(d.ket)})</div><button class="btn btn-h" onclick="bukaLagi()">\u25B6\uFE0F Booth sudah buka lagi</button></div>`;
+  return `<div class="pad" style="margin-top:8px"><button class="btn btn-g" onclick="kabarGrup()">\u23F8\uFE0F Tutup sementara (sholat, makan, kendala) \u2014 kabarin grup</button></div>`;
+}
+function tombolKabar(alasan){return `<button class="btn btn-g btn-sm" style="margin:8px 0 0 6px" onclick="this.closest('[id^=p]').remove();kabarGrup('${alasan}')">\u{1F4E3} Kabarin grup: tutup sebentar</button>`;}
+function cekPengingat2(){
+  try{
+    const j=jadwalCB();if(!j.pantau)return;
+    const a=cfgAnti(),now=new Date(),m=menitBisnis(now,j),ij=infoJadwal(j),hb=hariBisnis(now,j),kk=CB+"_"+hb;
+    const hari=absen.filter(x=>hariBisnis(x.waktu,j)===hb);
+    const op=hari.filter(x=>x.tipe==="opening").sort((x,y)=>new Date(x.waktu)-new Date(y.waktu)),cl=hari.some(x=>x.tipe==="closing");
+    const buka=op.length&&!cl&&m>=ij.buka&&m<ij.tutup;
+    if(!buka)return;
+    const tOpen=new Date(op[0].waktu).getTime();
+    // 2 jam tanpa transaksi apa pun
+    const tr=transaksi.filter(t=>!t.batal&&hariBisnis(t.waktu,j)===hb).map(t=>new Date(t.waktu).getTime());
+    const akhir=Math.max(tOpen,...tr),diam=(now-akhir)/60000;
+    if(diam>=120)sekali("sepi_"+kk+"_"+Math.floor(akhir/7200000),()=>popupPengingat("\u{1F4A4} "+Math.round(diam/60*10)/10+" jam belum ada transaksi",
+      "Transaksi terakhir jam "+jamStr(akhir)+". Kalau ada pembeli, pastikan semua <b>diinput di Kasir</b>. Coba sapa pelanggan yang lewat \u{1F60A}"));
+    // pertengahan shift: pengeluaran / jatah gratis belum dicatat
+    if(m>=ij.buka+(ij.tutup-ij.buka)/2){const c=cekHariIni();
+      if(!c.kel.length||!c.gratis.length)sekali("tengah_"+kk,()=>popupPengingat("\u{1F4DD} Ada yang belum dicatat",
+        (!c.kel.length?"\u26A0\uFE0F Pengeluaran hari ini (es dll) belum dicatat \u2014 catat di tab <b>Keluar</b>.<br>":"")+
+        (!c.gratis.length?"\u26A0\uFE0F Jatah gratis belum diinput \u2014 kalau sudah diambil, input di Kasir (metode <b>Gratis</b>).":"")));}
+    // tiap 3 jam setelah opening: cek kebersihan
+    const ke=Math.floor((now-tOpen)/(3*3600000));
+    if(ke>=1)sekali("bersih_"+kk+"_"+ke,()=>popupPengingat("\u{1F9F9} Cek kebersihan booth","Lap meja & etalase, buang sampah, rapikan cup & topping. Booth bersih = pembeli betah \u2728","#0ea5e9"));
+    // waktu sholat
+    const ws=waktuSholat(now);
+    for(const [n,t] of Object.entries(ws)){const sel=(now-t)/60000;
+      if(sel>=0&&sel<30)sekali("sholat_"+n+"_"+kk,()=>popupPengingat("\u{1F54C} Waktu "+n+" ("+jamStr(t)+")",
+        "Pasukan Susu Rakyat, jangan lupa sholat ya \u{1F64F} Kalau booth ditinggal sebentar, kabarin grup dulu."+tombolKabar("sholat "+n),"#16a34a"));}
+    // makan siang
+    const jm=now.getHours()*60+now.getMinutes();
+    if(jm>=12*60+30&&jm<14*60)sekali("makan_"+kk,()=>popupPengingat("\u{1F371} Jangan lupa makan siang","Jaga kesehatan ya, pasukan Susu Rakyat! Gantian makannya biar booth tetap jalan. Kalau harus tutup sebentar, kabarin grup."+tombolKabar("makan siang"),"#f97316"));
+  }catch(e){console.warn("pengingat2",e);}
+}
+setInterval(cekPengingat2,60000);setTimeout(cekPengingat2,12000);
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}
