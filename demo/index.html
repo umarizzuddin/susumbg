@@ -840,6 +840,7 @@ function strukModal(t){
       ${t.items.map(x=>`<div class="baris" style="padding:2px 0"><span>${x.qty}\u00D7 ${x.nama} <span style="color:#94a3b8">${x.ukuran}</span></span><span>${rp(x.harga*x.qty)}</span></div>`).join("")}
       <div class="baris" style="border-top:1px dashed #cbd5e1;margin-top:6px;padding-top:6px"><b>Total</b><b>${rp(t.total)}</b></div>
     </div>
+    <button class="btn btn-b" style="margin-bottom:8px" onclick="cetakStruk('${t.id}',this)">\u{1F5A8}\uFE0F Cetak struk</button>
     <div class="row2"><button class="btn btn-g" onclick="kirimWA('${t.id}')">\u{1F4F2} Kirim WA</button>
     <button class="btn btn-h" onclick="tutupModal()">Selesai</button></div>`);
 }
@@ -859,6 +860,60 @@ function kirimWA(id){
   L.push("Terima kasih \u{1F64F}");
   const url="https://wa.me/"+nomorWA((KONFIG.waCabang||{})[CB])+"?text="+encodeURIComponent(L.join("\n"));
   const w=window.open(url,"_blank");if(!w)location.href=url;
+}
+
+/* ---------- Cetak struk ke printer thermal Bluetooth 58mm ----------
+   Jembatannya aplikasi Android gratis RawBT: struk disusun jadi perintah ESC/POS,
+   dikirim ke RawBT lewat link intent, RawBT yang nerusin ke printer.
+   Kalau RawBT belum terpasang, Chrome membuka halamannya di Play Store. */
+const LEBAR_STRUK=32; /* huruf per baris di kertas 58mm */
+function teksStruk(s){return String(s==null?"":s).normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/\u00D7/g,"x").replace(/[\u2013\u2014]/g,"-").replace(/\s+/g," ").replace(/[^\x20-\x7E]/g,"").trim();}
+function lipatStruk(s,lebar){
+  const L=[];let b="";
+  teksStruk(s).split(" ").forEach(k=>{
+    while(k.length>lebar){if(b){L.push(b);b="";}L.push(k.slice(0,lebar));k=k.slice(lebar);}
+    if(!k)return;
+    if(b&&(b+" "+k).length>lebar){L.push(b);b=k;}else b=b?b+" "+k:k;
+  });
+  if(b)L.push(b);return L;
+}
+function kiriKananStruk(a,b){
+  a=teksStruk(a);b=teksStruk(b);
+  if(a.length+b.length+1>LEBAR_STRUK)return lipatStruk(a,LEBAR_STRUK).concat(b.padStart(LEBAR_STRUK));
+  return [a+" ".repeat(LEBAR_STRUK-a.length-b.length)+b];
+}
+function escposStruk(t){
+  const E="\x1B",tengah=E+"a\x01",kiri=E+"a\x00",tebal=E+"E\x01",biasa=E+"E\x00",besar="\x1D!\x11",normal="\x1D!\x00";
+  const g="-".repeat(LEBAR_STRUK),L=[],tambah=(a,b)=>L.push(...kiriKananStruk(a,b));
+  const d=new Date(t.waktu),dua=n=>String(n).padStart(2,"0");
+  const kepala=E+"@"+tengah+tebal+besar+lipatStruk(NAMA_TOKO,LEBAR_STRUK/2).join("\n")+"\n"+normal+biasa+lipatStruk(CABANG[CB].nama,LEBAR_STRUK).join("\n")+"\n"+kiri;
+  L.push(g,...lipatStruk("No: "+t.id,LEBAR_STRUK),dua(d.getDate())+"/"+dua(d.getMonth()+1)+"/"+d.getFullYear()+" "+dua(d.getHours())+":"+dua(d.getMinutes()));
+  if(t.kasir&&t.kasir!=="-")L.push(...lipatStruk("Kasir: "+t.kasir,LEBAR_STRUK));
+  L.push(g);
+  t.items.forEach(x=>{
+    L.push(...lipatStruk(x.nama+(x.ukuran?" ("+x.ukuran+")":""),LEBAR_STRUK));
+    if(x.toppings&&x.toppings.length)L.push(...lipatStruk("+ "+x.toppings.join(", "),LEBAR_STRUK-2).map(y=>"  "+y));
+    tambah(" "+x.qty+" x "+rp(x.harga),rp(x.harga*x.qty));
+  });
+  L.push(g);
+  const sub=t.subtotal!=null?t.subtotal:t.items.reduce((s,x)=>s+x.harga*x.qty,0);
+  if(t.diskonPersen||t.diskonNom||t.pajak||t.gratis)tambah("Subtotal",rp(sub));
+  if(t.diskonPersen)tambah("Diskon "+t.diskonPersen+"%","-"+rp(sub*t.diskonPersen/100));
+  if(t.diskonNom)tambah("Diskon","-"+rp(t.diskonNom));
+  if(t.pajak)tambah("Pajak",rp(t.pajak));
+  if(t.gratis)tambah("GRATIS","-"+rp(t.nilaiGratis));
+  const total=kiriKananStruk("TOTAL",rp(t.total)).join("\n");
+  const kaki=[...kiriKananStruk("Bayar",t.metode)];
+  if(t.catatan)kaki.push(...lipatStruk("Catatan: "+t.catatan,LEBAR_STRUK));
+  return kepala+L.join("\n")+"\n"+tebal+total+"\n"+biasa+kaki.join("\n")+"\n"+g+"\n"+tengah+"Terima kasih\n"+kiri+"\n\n\n";
+}
+function linkCetak(t){return "intent:base64,"+btoa(escposStruk(t))+"#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;";}
+function cetakStruk(id,tombol){
+  const t=transaksi.find(x=>x.id===id);if(!t){alert("Transaksi tidak ditemukan");return;}
+  const android=/Android/i.test(navigator.userAgent)||(/Linux/i.test(navigator.userAgent)&&navigator.maxTouchPoints>0);
+  if(!android){alert("Cetak struk cuma bisa dari HP/tablet Android yang sudah dipasang aplikasi RawBT dan tersambung ke printer.");return;}
+  if(tombol){tombol.disabled=true;setTimeout(()=>{tombol.disabled=false;},3000);} /* cegah struk dobel */
+  try{location.href=linkCetak(t);}catch(e){console.error("cetak",e);alert("Struk gagal dikirim ke RawBT. Transaksi tetap tersimpan.");}
 }
 
 /* ---------- PRODUK ---------- */
@@ -1534,7 +1589,8 @@ function riwayatHariIni(){
       <div class="baris" style="padding:0"><span style="font-size:12px;color:#94a3b8">${jamStr(t.waktu)} · ${esc(t.metode)} · ${t.id}</span><b>${t.batal?'<s>'+rp(t.total)+'</s>':rp(t.total)}</b></div>
       <div style="font-size:12px;color:#475569">${t.items.map(x=>x.qty+'× '+esc(x.nama)+' '+esc(x.ukuran)).join(', ')}</div>
       ${t.batal?`<div style="font-size:11px;color:#ef4444;margin-top:2px">❌ Dibatalkan ${esc(t.olehBatal||'')}: ${esc(t.alasanBatal||'-')}</div>`
-        :`<button class="btn btn-sm" style="margin-top:5px;background:#fee2e2;color:#ef4444" onclick="batalkanTrx('${t.id}')">Batalkan</button>`}
+        :`<div style="display:flex;gap:6px;margin-top:5px"><button class="btn btn-sm btn-g" onclick="cetakStruk('${t.id}',this)">\u{1F5A8}\uFE0F Cetak</button>
+          <button class="btn btn-sm" style="background:#fee2e2;color:#ef4444" onclick="batalkanTrx('${t.id}')">Batalkan</button></div>`}
     </div>`).join(""):`<div class="kosong">Belum ada transaksi hari ini</div>`}
     <button class="btn btn-g" style="margin-top:10px" onclick="tutupModal()">Tutup</button></div>`);
 }

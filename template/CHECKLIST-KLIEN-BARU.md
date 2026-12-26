@@ -70,6 +70,7 @@ Apps Script (script.google.com, login pakai **Gmail usaha yang sama** dengan Fir
 
 ## 7. Tes cepat & serah terima (5 mnt)
 - [ ] Buka link di HP kasir → login `kasir@...` → muncul menu.
+- [ ] (Kalau klien pakai printer struk) printer thermal Bluetooth 58mm ESC/POS + HP Android: pairing di Bluetooth HP → pasang **RawBT** dari Play Store → pilih printernya di RawBT → tes cetak dari RawBT → baru tekan **Cetak struk** di aplikasi. iPhone ga bisa.
 - [ ] 1 transaksi tes → batalkan (wajib alasan) → notif batal masuk Telegram.
 - [ ] Absen opening tes (foto + lokasi).
 - [ ] Login akun owner → set PIN owner (⚙️ Pengaturan) dan PIN laporan, isi QRIS, jadwal, lokasi outlet. Dari akun kasir semua ini memang ditolak.
