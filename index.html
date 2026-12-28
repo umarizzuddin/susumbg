@@ -1490,7 +1490,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.1";
+const APP_VERSI="3.2";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1631,13 +1631,16 @@ function formShift(tipe){
   const grup=ukuranInfo();
   if(tipe==="opening")return `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px;margin-bottom:10px">
     <b style="font-size:13px">\u{1F4B5} Data opening (wajib)</b>
-    <label style="margin:6px 0"><span>Uang kembalian di laci (Rp)</span>${inp("shKas","100000").replace('placeholder','value="100000" placeholder')}</label>
+    <label style="margin:6px 0"><span>Uang kembalian di laci (Rp) <b style="color:#dc2626">wajib</b></span>${inp("shKas","ketik 100000")}</label>
+    <div style="font-size:11px;color:#b45309;margin:-2px 0 6px;line-height:1.5">\u26A0\uFE0F Pastikan di awal opening <b>sudah ada uang kembalian Rp100.000</b>. Kalau uang kembalian kemarin terpakai, <b>tambahkan dari hasil penjualan kemarin</b> sampai pas Rp100.000.</div>
     <div style="font-size:12px;color:#64748b">\u{1F964} Jatah cup hari ini: ${grup.map(g=>`<b>${esc(g.nama)} ${jatahCup(g.nama)}</b>`).join(" \u00B7 ")}</div>
   </div>`;
   const c=cekHariIni();
   return `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;margin-bottom:10px">
     <b style="font-size:13px">\u{1F512} Tutup kas (wajib, hitung manual)</b>
     <div style="font-size:11px;color:#64748b;margin-top:2px">Isi sesuai yang beneran ada. Hasilnya langsung dikirim ke owner.</div>
+    <label style="margin:6px 0"><span>Uang kembalian untuk besok (Rp) <b style="color:#dc2626">wajib</b></span>${inp("shKmb","ketik 100000")}</label>
+    <div style="font-size:11px;color:#b45309;margin:-2px 0 6px;line-height:1.5">\u26A0\uFE0F Sisihkan uang kembalian <b>Rp100.000</b> untuk opening besok. Kalau kurang, <b>tambahkan dari hasil penjualan hari ini</b> sampai pas Rp100.000.</div>
     <label style="margin:6px 0"><span>Uang tunai di laci <b>DI LUAR kembalian</b> (Rp)</span>${inp("shKas","hitung lembar per lembar")}</label>
     <div style="font-size:11px;color:#b45309;margin:-2px 0 6px">Hitung semua uang di laci, <b>JANGAN termasuk uang kembalian ${rp(kembalianHariIni())}</b>.</div>
     ${(()=>{const kc=c.kel.filter(e=>e.metode==="Cash").reduce((x,e)=>x+e.total,0);return kc?`<div style="background:#fff;border-radius:10px;padding:8px;margin-bottom:8px;font-size:13px">
@@ -1655,14 +1658,23 @@ function formShift(tipe){
 function bacaShift(tipe){
   const v=id=>{const el=document.getElementById(id);if(!el)return null;const s=String(el.value).trim();if(s==="")return null;const n=Number(s);return isNaN(n)||n<0?NaN:n;};
   const kas=v("shKas");
-  if(kas==null||isNaN(kas)){alert(tipe==="opening"?"Isi uang kembalian di laci (biasanya 100000).":"Isi uang tunai di laci DI LUAR kembalian. Kalau tidak ada isi 0.");return false;}
+  const KMB=100000;
+  if(tipe==="opening"){
+    if(kas==null||isNaN(kas)){alert("Uang kembalian WAJIB diisi sebelum absen opening.\nPastikan ada Rp100.000 di laci.");return false;}
+    if(kas!==KMB){alert("Uang kembalian harus pas Rp100.000 (kamu isi "+rp(kas)+").\n\n"+(kas<KMB?"Tambahkan dari hasil penjualan kemarin sampai pas Rp100.000, lalu isi 100000.":"Lebihnya pisahkan (masuk setoran), kembalian cukup Rp100.000."));return false;}
+  }else{
+    const km=v("shKmb");
+    if(km==null||isNaN(km)){alert("Uang kembalian untuk besok WAJIB diisi sebelum absen closing.");return false;}
+    if(km!==KMB){alert("Uang kembalian untuk besok harus pas Rp100.000 (kamu isi "+rp(km)+").\n\n"+(km<KMB?"Tambahkan dari hasil penjualan hari ini sampai pas Rp100.000.":"Lebihnya masukkan ke hitungan uang laci."));return false;}
+    if(kas==null||isNaN(kas)){alert("Isi uang tunai di laci DI LUAR kembalian. Kalau tidak ada isi 0.");return false;}
+  }
   const grup=ukuranInfo();
   if(tipe==="opening"){const cup={};grup.forEach(g=>cup[g.nama]=jatahCup(g.nama));return {kasAwal:kas,cup,susu:null};}
   const cupSisa={};
   for(const g of grup){const x=v("shCup_"+idU(g.nama));if(x==null||isNaN(x)){alert("Isi sisa cup "+g.nama+". Kalau habis isi 0.");return false;}cupSisa[g.nama]=x;}
   let kelDariLaci=true;
   if(document.getElementsByName("shKelLaci").length){const r=document.querySelector('input[name="shKelLaci"]:checked');if(!r){alert("Jawab dulu: pengeluaran tunai hari ini dibayar pakai uang cash laci atau bukan?");return false;}kelDariLaci=r.value==="ya";}
-  return {kasFisik:kas,kelDariLaci,cupSisa,cupMasuk:{},susuSisa:null,susuMasuk:0};
+  return {kasFisik:kas,kembalianBesok:v("shKmb"),kelDariLaci,cupSisa,cupMasuk:{},susuSisa:null,susuMasuk:0};
 }
 function hitungShift(opE,sh,wClose){
   const a=cfgAnti();
