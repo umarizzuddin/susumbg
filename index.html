@@ -1490,7 +1490,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.0";
+const APP_VERSI="3.1";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1623,6 +1623,7 @@ function cekHariIni(){
   const gratis=transaksi.filter(t=>!t.batal&&t.gratis&&hariBisnis(t.waktu)===hb);
   return {kel,gratis};
 }
+function kembalianHariIni(){const o=shiftHariIni("opening");return o&&o.shift&&o.shift.kasAwal!=null?Number(o.shift.kasAwal):100000;}
 function formShift(tipe){
   const sudah=shiftHariIni(tipe);
   if(sudah)return `<div style="font-size:12px;color:#64748b;background:#f8fafc;border-radius:10px;padding:8px;margin-bottom:8px">Data kas & stok ${tipe} hari ini sudah diisi <b>${esc(sudah.nama)}</b> jam ${jamStr(sudah.waktu)}. Kamu cukup absen foto.</div>`;
@@ -1630,14 +1631,19 @@ function formShift(tipe){
   const grup=ukuranInfo();
   if(tipe==="opening")return `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px;margin-bottom:10px">
     <b style="font-size:13px">\u{1F4B5} Data opening (wajib)</b>
-    <label style="margin:6px 0"><span>Uang kas awal / kembalian di laci (Rp)</span>${inp("shKas","mis. 100000")}</label>
+    <label style="margin:6px 0"><span>Uang kembalian di laci (Rp)</span>${inp("shKas","100000").replace('placeholder','value="100000" placeholder')}</label>
     <div style="font-size:12px;color:#64748b">\u{1F964} Jatah cup hari ini: ${grup.map(g=>`<b>${esc(g.nama)} ${jatahCup(g.nama)}</b>`).join(" \u00B7 ")}</div>
   </div>`;
   const c=cekHariIni();
   return `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;margin-bottom:10px">
     <b style="font-size:13px">\u{1F512} Tutup kas (wajib, hitung manual)</b>
     <div style="font-size:11px;color:#64748b;margin-top:2px">Isi sesuai yang beneran ada. Hasilnya langsung dikirim ke owner.</div>
-    <label style="margin:6px 0"><span>Uang TUNAI di laci sekarang (Rp)</span>${inp("shKas","hitung lembar per lembar")}</label>
+    <label style="margin:6px 0"><span>Uang tunai di laci <b>DI LUAR kembalian</b> (Rp)</span>${inp("shKas","hitung lembar per lembar")}</label>
+    <div style="font-size:11px;color:#b45309;margin:-2px 0 6px">Hitung semua uang di laci, <b>JANGAN termasuk uang kembalian ${rp(kembalianHariIni())}</b>.</div>
+    ${(()=>{const kc=c.kel.filter(e=>e.metode==="Cash").reduce((x,e)=>x+e.total,0);return kc?`<div style="background:#fff;border-radius:10px;padding:8px;margin-bottom:8px;font-size:13px">
+      Pengeluaran tunai hari ini <b>${rp(kc)}</b> dibayar pakai <b>uang cash laci hari ini</b>?
+      <div style="display:flex;gap:14px;margin-top:6px"><label style="display:flex;align-items:center;gap:6px;margin:0"><input type="radio" name="shKelLaci" value="ya" style="width:auto"> Ya, dari laci</label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="radio" name="shKelLaci" value="tidak" style="width:auto"> Tidak, uang lain</label></div></div>`:"";})()}
     <div style="font-size:12px;color:#64748b;margin-bottom:3px">Sisa cup kosong sekarang (Pewaris Premium ikut dihitung Pewaris)</div>
     <div class="row2">${grup.map(g=>`<label style="margin:0 0 6px"><span>${esc(g.nama)} (${g.ket})</span>${inp("shCup_"+idU(g.nama),"pcs")}</label>`).join("")}</div>
     <div style="font-size:12px;margin-top:4px;line-height:1.6">
@@ -1649,12 +1655,14 @@ function formShift(tipe){
 function bacaShift(tipe){
   const v=id=>{const el=document.getElementById(id);if(!el)return null;const s=String(el.value).trim();if(s==="")return null;const n=Number(s);return isNaN(n)||n<0?NaN:n;};
   const kas=v("shKas");
-  if(kas==null||isNaN(kas)){alert(tipe==="opening"?"Isi uang kas awal (kembalian di laci). Kalau kosong isi 0.":"Isi jumlah uang TUNAI di laci sekarang.");return false;}
+  if(kas==null||isNaN(kas)){alert(tipe==="opening"?"Isi uang kembalian di laci (biasanya 100000).":"Isi uang tunai di laci DI LUAR kembalian. Kalau tidak ada isi 0.");return false;}
   const grup=ukuranInfo();
   if(tipe==="opening"){const cup={};grup.forEach(g=>cup[g.nama]=jatahCup(g.nama));return {kasAwal:kas,cup,susu:null};}
   const cupSisa={};
   for(const g of grup){const x=v("shCup_"+idU(g.nama));if(x==null||isNaN(x)){alert("Isi sisa cup "+g.nama+". Kalau habis isi 0.");return false;}cupSisa[g.nama]=x;}
-  return {kasFisik:kas,cupSisa,cupMasuk:{},susuSisa:null,susuMasuk:0};
+  let kelDariLaci=true;
+  if(document.getElementsByName("shKelLaci").length){const r=document.querySelector('input[name="shKelLaci"]:checked');if(!r){alert("Jawab dulu: pengeluaran tunai hari ini dibayar pakai uang cash laci atau bukan?");return false;}kelDariLaci=r.value==="ya";}
+  return {kasFisik:kas,kelDariLaci,cupSisa,cupMasuk:{},susuSisa:null,susuMasuk:0};
 }
 function hitungShift(opE,sh,wClose){
   const a=cfgAnti();
@@ -1670,11 +1678,14 @@ function hitungShift(opE,sh,wClose){
   const kelCash=kelHari.filter(e=>e.metode==="Cash").reduce((x,e)=>x+e.total,0);
   const os=(opE&&opE.shift)||{};
   const kasAwal=Number(os.kasAwal)||0;
-  const kasHarus=kasAwal+cashJual-kelCash;
+  // v3.1: uang laci dilapor DI LUAR kembalian -> harusnya = jual tunai - pengeluaran tunai
+  const pemasukanCash=kasAwal+cashJual;
+  const kelDariLaci=sh.kelDariLaci!==false;
+  const kasHarus=cashJual-(kelDariLaci?kelCash:0);
   const selisihKas=sh.kasFisik-kasHarus;
   const flags=[];
-  if(!opE)flags.push("Tidak ada data opening (kas awal) hari ini");
-  if(Math.abs(selisihKas)>Number(a.tolKas))flags.push("Kas tunai "+(selisihKas<0?"KURANG ":"LEBIH ")+rp(Math.abs(selisihKas))+" (kas awal "+rp(kasAwal)+" + jual tunai "+rp(cashJual)+" \u2212 keluar tunai "+rp(kelCash)+" = harusnya "+rp(kasHarus)+", dihitung "+rp(sh.kasFisik)+")");
+  if(!opE)flags.push("Tidak ada data opening (uang kembalian) hari ini");
+  if(Math.abs(selisihKas)>Number(a.tolKas))flags.push("Uang laci "+(selisihKas<0?"KURANG ":"LEBIH ")+rp(Math.abs(selisihKas))+" (pemasukan cash "+rp(pemasukanCash)+" [kembalian "+rp(kasAwal)+" + jual tunai "+rp(cashJual)+"]"+(kelDariLaci?" \u2212 pengeluaran tunai "+rp(kelCash):(kelCash?" (pengeluaran "+rp(kelCash)+" dibayar uang lain, tidak dikurangi)":""))+" \u2212 kembalian "+rp(kasAwal)+" = harusnya di laci "+rp(kasHarus)+", dilaporkan "+rp(sh.kasFisik)+")");
   const cup={};
   ukuranInfo().forEach(g=>{
     const pakai=s.reduce((x,t)=>x+t.items.filter(i=>grupCup(i.ukuran)===g.nama).reduce((y,i)=>y+i.qty,0),0);
@@ -1700,7 +1711,7 @@ function hitungShift(opE,sh,wClose){
   if(omzetL>0&&omzet<omzetL*0.7)flags.push("Omzet turun "+Math.round((1-omzet/omzetL)*100)+"% dibanding hari yang sama minggu lalu ("+rp(omzetL)+")");
   if(omzetL>0&&omzet>0&&shareNow-shareL>0.2)flags.push("Porsi bayar TUNAI naik ("+Math.round(shareNow*100)+"% vs minggu lalu "+Math.round(shareL*100)+"%)");
   if(nBatal>=3)flags.push(nBatal+" transaksi dibatalkan dalam shift ini");
-  return {mulai:mulai.toISOString(),omzet,nTrx:s.length,perMet,cashJual,kelCash,kelTotal:kelHari.reduce((x,e)=>x+e.total,0),nKeluar:kelHari.length,kasAwal,kasHarus,kasFisik:sh.kasFisik,selisihKas,cup,susu:null,omzetL,nDiskon,nGratis,nBatal,flags};
+  return {mulai:mulai.toISOString(),omzet,nTrx:s.length,perMet,cashJual,kelCash,kelDariLaci,pemasukanCash,kelTotal:kelHari.reduce((x,e)=>x+e.total,0),nKeluar:kelHari.length,kasAwal,kasHarus,kasFisik:sh.kasFisik,selisihKas,cup,susu:null,omzetL,nDiskon,nGratis,nBatal,flags};
 }
 function teksClosing(h,nama,waktu){
   const w=new Date(waktu||Date.now());
@@ -1708,10 +1719,13 @@ function teksClosing(h,nama,waktu){
   const L=["\u{1F4CA} *LAPORAN CLOSING* "+w.toLocaleDateString("id-ID",{weekday:"long",day:"2-digit",month:"short"}),
     "Closing: "+nama+" jam "+jamStr(w),"","\u{1F4B0} Omzet: "+rp(h.omzet)+" ("+h.nTrx+" trx)"];
   Object.entries(h.perMet).forEach(([m,v])=>L.push("  \u2022 "+m+": "+rp(v)));
-  L.push("","\u{1F4B5} *Kas tunai*",
-    "  Kas awal "+rp(h.kasAwal)+" + jual tunai "+rp(h.cashJual)+" \u2212 keluar tunai "+rp(h.kelCash),
-    "  = Harusnya di laci: "+rp(h.kasHarus),"  Dihitung karyawan: "+rp(h.kasFisik),
-    "  Selisih: "+(h.selisihKas>=0?"+":"\u2212")+rp(Math.abs(h.selisihKas)));
+  L.push("","\u{1F4B5} *Uang cash*",
+    "  Pemasukan cash: "+rp(h.kasAwal+h.cashJual)+" (kembalian "+rp(h.kasAwal)+" + jual tunai "+rp(h.cashJual)+")",
+    h.kelDariLaci===false&&h.kelCash?"  Pengeluaran tunai "+rp(h.kelCash)+": dibayar uang lain (tidak dikurangi)":"  Pengeluaran tunai (dari laci): \u2212"+rp(h.kelCash),
+    "  Kembalian disisihkan: \u2212"+rp(h.kasAwal),
+    "  = Harusnya di laci (di luar kembalian): "+rp(h.kasHarus),
+    "  Dilaporkan karyawan: "+rp(h.kasFisik),
+    "  Selisih: "+(h.selisihKas>=0?"+":"\u2212")+rp(Math.abs(h.selisihKas))+(h.selisihKas<0?" (kurang)":h.selisihKas>0?" (lebih)":" (pas)"));
   L.push("","\u{1F964} *Cup* (jatah \u2212 terjual = harus sisa | dilapor)");
   Object.entries(h.cup).forEach(([u,c])=>L.push("  "+u+": "+c.awal+" \u2212 "+c.pakai+" = "+c.harus+" | "+c.sisa+" ("+sg(c.selisih)+")"));
   L.push("","\u{1F4B8} Pengeluaran: "+rp(h.kelTotal||0)+" ("+(h.nKeluar||0)+" catatan) \u00B7 \u{1F381} Jatah gratis: "+(h.nGratis||0)+"x");
@@ -1764,7 +1778,7 @@ function htmlKontrol(rentang){
     <div style="font-size:13px;font-weight:700;margin:12px 0 2px">Hasil closing</div>
     ${closings.length?closings.map(c=>{const h=c.hasil;return `<div style="border-top:1px solid #f1f5f9;padding:7px 0;cursor:pointer" onclick="lihatClosing('${c.id}')">
       <div class="baris" style="padding:0"><span style="font-size:13px">${tgl(c.waktu)} · ${esc(c.nama)}</span><b style="font-size:12px;color:${h.flags.length?'#ef4444':'#16a34a'}">${h.flags.length?'⚠️ '+h.flags.length+' temuan':'✅ cocok'}</b></div>
-      <div style="font-size:12px;color:#64748b">Kas ${(h.selisihKas>=0?"+":"−")+rp(Math.abs(h.selisihKas))} · Cup ${Object.entries(h.cup).map(([u,x])=>esc(u)+' '+(x.selisih>=0?'+':'')+x.selisih).join(', ')}${h.susu?' · Susu '+(h.susu.selisih>=0?'+':'')+h.susu.selisih+' L':''}</div></div>`;}).join(""):`<div class="kosong" style="padding:8px">Belum ada closing dengan data kas di rentang ini</div>`}
+      <div style="font-size:12px;color:#64748b">Uang laci ${(h.selisihKas>=0?"+":"−")+rp(Math.abs(h.selisihKas))} · Cup ${Object.entries(h.cup).map(([u,x])=>esc(u)+' '+(x.selisih>=0?'+':'')+x.selisih).join(', ')}${h.susu?' · Susu '+(h.susu.selisih>=0?'+':'')+h.susu.selisih+' L':''}</div></div>`;}).join(""):`<div class="kosong" style="padding:8px">Belum ada closing dengan data kas di rentang ini</div>`}
     <div style="font-size:13px;font-weight:700;margin:12px 0 2px">Alert terbaru</div>
     ${al.length?al.slice(0,25).map(x=>`<div style="border-top:1px solid #f1f5f9;padding:7px 0;font-size:12px">
       <div style="color:#94a3b8">${IKON_ALERT[x.jenis]||"\u{1F514}"} ${tgl(x.waktu)}</div>
@@ -2105,7 +2119,7 @@ function htmlBanding(rentang){
       <div style="font-size:12px;color:#475569;margin-top:5px;line-height:1.6">
         ${b.n} trx \u00B7 rata2 ${rp(b.avg)} \u00B7 online ${b.on}%${b.tgt?` \u00B7 target <b style="color:${b.omzet>=b.tgt?'#16a34a':'#ef4444'}">${Math.round(b.omzet/b.tgt*100)}%</b>`:""}<br>
         Cup ${uk.map(u=>esc(u.nama)+" "+b.cup[u.nama]).join(" \u00B7 ")}<br>
-        <span style="color:${b.selKas<0?'#ef4444':'#475569'}">Selisih kas ${b.selKas>=0?"+":"\u2212"}${rp(Math.abs(b.selKas))}</span> \u00B7 temuan closing ${b.temuan} \u00B7 closing ${b.closing}x \u00B7 telat ${b.telat}x \u00B7 batal ${b.batal}x${b.batal?" ("+rp(b.nBatal)+")":""}
+        <span style="color:${b.selKas<0?'#ef4444':'#475569'}">Selisih uang laci ${b.selKas>=0?"+":"\u2212"}${rp(Math.abs(b.selKas))}</span> \u00B7 temuan closing ${b.temuan} \u00B7 closing ${b.closing}x \u00B7 telat ${b.telat}x \u00B7 batal ${b.batal}x${b.batal?" ("+rp(b.nBatal)+")":""}
       </div></div>`).join("")}
     <button class="btn btn-g" style="margin-top:8px" onclick="banding.kunci='';muatBanding()">\u{1F504} Muat ulang</button></div>`;
 }
@@ -2197,7 +2211,7 @@ function susunMingguan(lap,lalu){
   const tot=rk.reduce((s,h)=>s+h.omzet,0),totN=rk.reduce((s,h)=>s+h.n,0),totLB=rk.reduce((s,h)=>s+h.laba-h.keluar,0);
   const totLalu=lalu?Object.values(lalu).reduce((s,v)=>s+v,0):0;
   const perhatian=[];
-  rk.forEach(h=>{if(h.selKas<0)perhatian.push(h.nama+": kas kurang "+rp(Math.abs(h.selKas)));
+  rk.forEach(h=>{if(h.selKas<0)perhatian.push(h.nama+": uang laci kurang "+rp(Math.abs(h.selKas)));
     if(h.tanpaOp.length)perhatian.push(h.nama+": "+h.tanpaOp.length+" hari tanpa absen opening");
     if(h.closingHari<7-h.tanpaOp.length)perhatian.push(h.nama+": closing cuma "+h.closingHari+" hari");
     if(h.tgt&&h.hariTgt<4)perhatian.push(h.nama+": target cuma tercapai "+h.hariTgt+"/7 hari");
@@ -2215,7 +2229,7 @@ function susunMingguan(lap,lalu){
     "\u{1F51D} Terlaris: "+(h.laris.map(x=>x[0]+" ("+x[1]+")").join(", ")||"-"),
     "\u{1F53B} Jarang laku: "+(h.jarang.map(x=>x[0]+" ("+x[1]+")").join(", ")||"-"),
     h.omzet?"\u{1F4C5} Hari terbaik "+HARI_ID[new Date(h.hariTop+"T12:00:00").getDay()]+" ("+rp(h.perHari[h.hariTop])+") \u00B7 terlemah "+HARI_ID[new Date(h.hariLow+"T12:00:00").getDay()]+" ("+rp(h.perHari[h.hariLow])+")":null,
-    "\u{1F9FE} Closing "+h.closingHari+"/7 hari \u00B7 selisih kas "+(h.selKas>=0?"+":"\u2212")+rp(Math.abs(h.selKas))+" \u00B7 temuan "+h.temuan,
+    "\u{1F9FE} Closing "+h.closingHari+"/7 hari \u00B7 selisih uang laci "+(h.selKas>=0?"+":"\u2212")+rp(Math.abs(h.selKas))+" \u00B7 temuan "+h.temuan,
     "\u23F0 Telat: "+(tl.length?tl.map(x=>x[0]+" "+x[1]+"x").join(", "):"tidak ada")+(h.tanpaOp.length?" \u00B7 tanpa opening: "+h.tanpaOp.map(tglPendek).join(", "):""),
     "\u274C Batal "+h.batal+"x"+(h.batal?" ("+rp(h.nBatal)+")":"")+" \u00B7 \u{1F381} Gratis "+h.gratis+"x \u00B7 \u{1F4B8} Diskon "+h.diskon+"x"
   ].filter(Boolean).join("\n");});
@@ -2297,7 +2311,7 @@ function cekPengingat(){
     const op=hari.filter(x=>x.tipe==="opening").sort((x,y)=>new Date(x.waktu)-new Date(y.waktu)),cl=hari.some(x=>x.tipe==="closing");
     const kk=CB+"_"+hb;
     if(!op.length&&m>=ij.buka-ing&&m<ij.buka)
-      sekali("op1_"+kk,()=>popupPengingat("\u23F0 "+(ij.buka-m)+" menit lagi jam buka ("+j.buka+")","Jangan lupa <b>absen opening</b> + isi kas awal di tab Absen.<br>\u{1F964} Mulai dengan <b>100 cup Perintis & 100 cup Pewaris</b>.<br>\u{1F9F9} Cek kebersihan booth sebelum buka."));
+      sekali("op1_"+kk,()=>popupPengingat("\u23F0 "+(ij.buka-m)+" menit lagi jam buka ("+j.buka+")","Jangan lupa <b>absen opening</b> + isi uang kembalian (Rp100.000) di tab Absen.<br>\u{1F964} Mulai dengan <b>100 cup Perintis & 100 cup Pewaris</b>.<br>\u{1F9F9} Cek kebersihan booth sebelum buka."));
     if(!op.length&&m>=ij.buka&&m<ij.buka+60)
       sekali("op2_"+kk,()=>popupPengingat("\u26D4 Sudah jam buka, belum ada absen opening","Segera absen opening di tab Absen. Lewat "+(a.telat||5)+" menit tercatat telat.","#ef4444"));
     if(op.length&&!cl&&m>=ij.tutup-ing&&m<ij.tutup+120){

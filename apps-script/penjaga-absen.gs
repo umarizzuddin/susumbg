@@ -164,7 +164,7 @@ function rekapHarian() {
       L.push("Closing: " + (cl.length ? cl.map(a => a.nama + " " + jam(a.waktu) + bendera(a)).join(", ") : "⛔ TIDAK ADA"));
       const h = (cl.find(c => c.hasil) || {}).hasil;
       if (h) {
-        L.push("Kas " + tanda(h.selisihKas, true) + " · Cup " + Object.keys(h.cup || {}).map(u => u + " " + tanda(h.cup[u].selisih)).join(", ") + (h.susu ? " · Susu " + tanda(h.susu.selisih) + " L" : ""));
+        L.push("Uang laci " + tanda(h.selisihKas, true) + " · Cup " + Object.keys(h.cup || {}).map(u => u + " " + tanda(h.cup[u].selisih)).join(", ") + (h.susu ? " · Susu " + tanda(h.susu.selisih) + " L" : ""));
         if ((h.flags || []).length) L.push("⚠️ " + h.flags.join("; "));
       } else if (cl.length) L.push("📋 Closing tanpa laporan kas & cup");
       const nG = sah.filter(t => t.gratis).length, nD = sah.filter(t => Number(t.diskonNom) || Number(t.diskonPersen)).length;
@@ -218,7 +218,7 @@ function teksClosing(h, nama, waktu) {
   const L = ["📊 *LAPORAN CLOSING* " + tglIndo(new Date(waktu)), "Closing: " + nama + " jam " + jam(waktu), "",
     "💰 Omzet: " + rp(h.omzet) + " (" + h.nTrx + " trx)"];
   Object.keys(h.perMet || {}).forEach(m => L.push("  • " + m + ": " + rp(h.perMet[m])));
-  L.push("", "💵 *Kas tunai*", "  Harusnya: " + rp(h.kasHarus) + " | Fisik: " + rp(h.kasFisik), "  Selisih: " + tanda(h.selisihKas, true));
+  L.push("", "💵 *Uang laci (di luar kembalian)*", "  Harusnya: " + rp(h.kasHarus) + " | Dilaporkan: " + rp(h.kasFisik), "  Selisih: " + tanda(h.selisihKas, true));
   L.push("", "🥤 *Cup*");
   Object.keys(h.cup || {}).forEach(u => { const c = h.cup[u]; L.push("  " + u + ": harus " + c.harus + " | sisa " + c.sisa + " (" + tanda(c.selisih) + ")"); });
   if (h.susu) L.push("", "🥛 Susu: harus " + h.susu.harus + " L | sisa " + h.susu.sisa + " L (" + tanda(h.susu.selisih) + ")");
