@@ -357,8 +357,8 @@ let keranjang=[];
 let katAktif="Semua", halaman="dashboard";
 
 function simpanProduk(){saveG("produk",produk);}
-function simpanTrx(){save("trx",transaksi);}
-function simpanKeluar(){save("pengeluaran",pengeluaran);}
+function simpanTrx(){simpanTrxLokal();}
+function simpanKeluar(){simpanKelLokal();}
 function simpanAbsen(){try{save("absen",absen);}catch(e){
   /* kalau penyimpanan penuh, buang foto absen yang paling lama dari memori HP
      (data di cloud tetap utuh) */
@@ -494,7 +494,7 @@ function terapkanCabang(kode){
   /* muat ulang data lokal milik cabang baru */
   transaksi=load("trx",[]);
   pengeluaran=load("pengeluaran",[]);
-  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;trxLive=[];trxLama=[];kelLive=[];kelLama=[];kontrolAt=0;absenArsip=[];absenArsipDari=null;banding={kunci:"",data:null,lagi:false};
+  absen=load("absen",[]);alertList=[];logList=[];arsipTrx=[];arsipDari=null;trxLive=[];trxLama=[];kelLive=[];kelLama=[];kontrolAt=0;riw=null;riwToko=null;riwCek={};absenArsip=[];absenArsipDari=null;banding={kunci:"",data:null,lagi:false};
   keranjang=[];diskonNom=0;diskonPersen=0;pajak=0;catatan="";
   gambarLabelCabang();
   halaman="dashboard";render();
@@ -1189,7 +1189,8 @@ function hapusKeluar(id){pakaiPinOwner(()=>{
 function viewLaporan(){
   const now=new Date();
   const rentang=rentangLaporan();
-  if(rentang.start.toISOString()<batasSync())setTimeout(()=>muatArsip(rentang.start),0);
+  {const e0=rentang.end||now,len=e0-rentang.start;
+   setTimeout(()=>{if(riw&&riw.dari&&new Date(rentang.start-len-1).toISOString()<riw.dari&&len<=95*86400000)pastikanRentang(new Date(rentang.start-len-1),rentang.start,false);pastikanRentang(rentang.start,rentang.end);},0);}
   setTimeout(muatKontrol,0);
   const f=trxSah().filter(t=>dalamRentang(t.waktu,rentang));
   const pemasukan=f.reduce((s,t)=>s+t.total,0);
@@ -1243,6 +1244,7 @@ function viewLaporan(){
     </div>
     <div style="font-size:11px;color:#94a3b8;margin-top:6px">Isi tanggal yang sama di dua kolom kalau mau lihat satu hari saja.</div>
   </div>`:""}
+  ${riwStatus?`<div class="card" style="margin-top:0;background:#fffbeb;font-size:13px">\u23F3 ${riwStatus}</div>`:""}
   <div class="stat">${stat("Pemasukan",rp(pemasukan))}${stat("Modal (HPP)",rp(pemasukan-laba))}${stat("Laba kotor",rp(laba))}${stat("Transaksi",f.length)}</div>
   ${htmlBanding(rentang)}
   ${htmlTombolMingguan()}
@@ -1490,7 +1492,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.2";
+const APP_VERSI="3.3";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1896,45 +1898,107 @@ setInterval(cekUpdate,5*60000);setTimeout(cekUpdate,20000);
    Paket gratis cuma 50rb baca/hari. Dulu tiap HP buka app = baca SEMUA riwayat.
    Sekarang cuma 40 hari terakhir yang disinkron; data lebih lama diambil sekali
    saat owner buka Laporan rentang lama. */
+/* ---------- Riwayat v3.3 ----------
+   Dulu riwayat disimpan di localStorage (maks ~5MB, rebutan sama foto absen).
+   Kalau penuh, cuma sebagian transaksi yang tersimpan TAPI ditandai lengkap -> laporan bolong.
+   Sekarang: disimpan di IndexedDB (kapasitas ratusan MB), penanda "sudah diambil" baru maju
+   kalau data benar-benar tersimpan, rentang lama (1/2/3 bulan dst) diambil dari cloud saat
+   dibuka di Laporan, dan jumlah transaksi dicocokkan dengan cloud (hemat: 1 baca). */
 const JENDELA_HARI=40;
-let arsipTrx=[],arsipDari=null,lagiArsip=false;
 function batasSync(){const d=new Date();d.setDate(d.getDate()-JENDELA_HARI);d.setHours(0,0,0,0);return d.toISOString();}
-async function muatArsip(start){
-  if(!db||lagiArsip)return;
-  const b=batasSync(),s=start.toISOString();
-  if(s>=b||(arsipDari&&arsipDari<=s))return;
-  const sampai=arsipDari||b;lagiArsip=true;
-  try{
-    const snap=await ref("transaksi").where("waktu",">=",s).where("waktu","<",sampai).get();
-    arsipTrx=arsipTrx.concat(snap.docs.map(d=>d.data()));arsipDari=s;
-    gabungTrx();renderNanti();
-  }catch(e){console.error("arsip",e);}
-  lagiArsip=false;
-}
-
-/* ---------- Hemat kuota v2.3 ----------
-   Firestore menagih ulang SEMUA hasil query kalau koneksi HP putus > 30 menit
-   (layar mati, app di background). Jadi listener live cuma ambil data 2 hari
-   (transaksi) / 7 hari (pengeluaran, absen). Riwayat 40 hari disimpan di HP dan
-   cuma ditambah selisih harinya (sekali sehari). Log & alert diambil saat buka Laporan. */
+let _idb=null;
+function idbBuka(){if(!_idb)_idb=new Promise((res,rej)=>{if(!window.indexedDB)return rej("tanpa indexedDB");const r=indexedDB.open("susuRakyatRiwayat",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}).catch(e=>{_idb=null;throw e;});return _idb;}
+async function idbGet(key){try{const d=await idbBuka();return await new Promise((res,rej)=>{const q=d.transaction("kv").objectStore("kv").get(key);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}catch(e){console.warn("idbGet",e);return undefined;}}
+async function idbSet(key,val){const d=await idbBuka();return new Promise((res,rej)=>{const tx=d.transaction("kv","readwrite");tx.objectStore("kv").put(val,key);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);});}
 let trxLive=[],trxLama=[],kelLive=[],kelLama=[],kontrolAt=0;
+let arsipTrx=[],arsipDari=null; // sisa versi lama (tidak dipakai lagi)
+let riw=null,riwToko=null,riwAntri=Promise.resolve(),riwStatus="",riwCek={};
 function awalLive(h){const d=new Date();d.setDate(d.getDate()-(h-1));d.setHours(0,0,0,0);return d.toISOString();}
 function unikGabung(...arrs){const m=new Map();arrs.forEach(a=>(a||[]).forEach(x=>{if(x&&x.id!=null&&!m.has(x.id))m.set(x.id,x);}));return [...m.values()].sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));}
-function gabungTrx(){const L=awalLive(2);transaksi=unikGabung(trxLive,trxLama.filter(t=>t.waktu<L),arsipTrx);save("trx",transaksi);}
-function gabungKel(){const L=awalLive(7);pengeluaran=unikGabung(kelLive,kelLama.filter(e=>e.waktu<L));save("pengeluaran",pengeluaran);}
+function simpanTrxLokal(){const b=awalLive(7);save("trx",transaksi.filter(t=>t.waktu>=b));}
+function simpanKelLokal(){const b=awalLive(35);save("pengeluaran",pengeluaran.filter(e=>e.waktu>=b));}
+function gabungTrx(){const L=awalLive(2);transaksi=unikGabung(trxLive,trxLama.filter(t=>t.waktu<L));simpanTrxLokal();}
+function gabungKel(){const L=awalLive(7);pengeluaran=unikGabung(kelLive,kelLama.filter(e=>e.waktu<L));simpanKelLokal();}
+function riwJalan(f){const p=riwAntri.then(f,f);riwAntri=p.catch(()=>{});return p;}
+async function ambilRentang(col,dari,sampai){const q=await ref(col).where("waktu",">=",dari).where("waktu","<",sampai).get();return q.docs.map(d=>d.data());}
+async function tarikRiw(dari,sampai,toko){
+  const [t,e]=await Promise.all([ambilRentang("transaksi",dari,sampai),ambilRentang("pengeluaran",dari,sampai)]);
+  if(TOKO!==toko||riwToko!==toko)return false;
+  riw.trx=unikGabung(t,riw.trx);riw.kel=unikGabung(e,riw.kel);return true;
+}
+async function simpanRiw(toko){try{await idbSet("riw_"+toko,riw);return true;}catch(e){console.warn("simpan riwayat",e);return false;}}
+function pakaiRiw(){trxLama=riw.trx;kelLama=riw.kel;gabungTrx();gabungKel();}
+async function siapRiw(){
+  const toko=TOKO;
+  if(riw&&riwToko===toko)return true;
+  let r=await idbGet("riw_"+toko);
+  if(TOKO!==toko)return false;
+  if(!r||r.v!==3){
+    r={v:3,dari:null,sampai:null,cekAt:0,trx:[],kel:[]};
+    // salinan lama di localStorage bisa bolong (memori penuh) -> buang, ambil ulang dari cloud
+    ["trxLama","kelLama","trxSampai","kelSampai"].forEach(n=>{try{localStorage.removeItem(k(n));}catch(e){}});
+  }
+  riw=r;riwToko=toko;
+  if(riw.trx.length||riw.kel.length)pakaiRiw();
+  return true;
+}
 async function isiRiwayat(){
   if(!db)return;
-  const b=batasSync();
-  const tarik=async(col,simpan,kunci,L)=>{
-    let lama=load(simpan,[]).filter(x=>x.waktu>=b);
-    let dari=localStorage.getItem(k(kunci))||b;if(dari<b)dari=b;
-    if(dari<L){const q=await ref(col).where("waktu",">=",dari).where("waktu","<",L).get();lama=unikGabung(lama,q.docs.map(d=>d.data()));}
-    save(simpan,lama);localStorage.setItem(k(kunci),L);return lama;
-  };
-  try{trxLama=await tarik("transaksi","trxLama","trxSampai",awalLive(2));gabungTrx();}catch(e){console.error("riwayat trx",e);}
-  try{kelLama=await tarik("pengeluaran","kelLama","kelSampai",awalLive(7));gabungKel();}catch(e){console.error("riwayat keluar",e);}
-  renderNanti();
+  const toko=TOKO;
+  await riwJalan(async()=>{
+    if(!await siapRiw())return;
+    const L=awalLive(2),b=batasSync();
+    try{
+      if(!riw.sampai){riwStatus="Mengambil riwayat dari cloud\u2026";renderNanti();
+        if(!await tarikRiw(b,L,toko))return;riw.dari=b;riw.sampai=L;riw.cekAt=Date.now();}
+      else{
+        if(riw.dari>b){if(!await tarikRiw(b,riw.dari,toko))return;riw.dari=b;}
+        // ambil hari-hari baru + ulang 1 hari terakhir (transaksi HP offline yang telat masuk), maks tiap 6 jam
+        if(riw.sampai<L||Date.now()-(riw.cekAt||0)>6*3600000){
+          const d=new Date(riw.sampai<L?riw.sampai:L);d.setDate(d.getDate()-1);
+          if(!await tarikRiw(d.toISOString(),L,toko))return;riw.sampai=L;riw.cekAt=Date.now();}
+      }
+      await simpanRiw(toko);pakaiRiw();
+    }catch(e){console.error("riwayat",e);}
+    finally{riwStatus="";renderNanti();}
+  });
 }
+/* Laporan rentang panjang: ambil yang belum ada, lalu cocokkan jumlahnya dengan cloud */
+async function hitungCloud(col,dari,sampai){
+  const url="https://firestore.googleapis.com/v1/projects/"+firebaseConfig.projectId+"/databases/(default)/documents/toko/"+CB+":runAggregationQuery?key="+firebaseConfig.apiKey;
+  const f=(op,v)=>({fieldFilter:{field:{fieldPath:"waktu"},op,value:{stringValue:v}}});
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({structuredAggregationQuery:{
+    structuredQuery:{from:[{collectionId:col}],where:{compositeFilter:{op:"AND",filters:[f("GREATER_THAN_OR_EQUAL",dari),f("LESS_THAN",sampai)]}}},
+    aggregations:[{alias:"n",count:{}}]}})});
+  if(!r.ok)throw new Error("count "+r.status);
+  const j=await r.json();const n=Number(((((j||[])[0]||{}).result||{}).aggregateFields||{}).n?.integerValue);
+  if(isNaN(n))throw new Error("count kosong");return n;
+}
+function pastikanRentang(start,end,cekJumlah=true){
+  if(!db)return;
+  const toko=TOKO,s=start.toISOString(),e=new Date(Math.min(+(end||new Date()),Date.now())+1).toISOString();
+  riwJalan(async()=>{
+    if(!await siapRiw())return;
+    let ubah=false,tampil=false;
+    try{
+      if(riw.dari&&s<riw.dari){tampil=true;riwStatus="Mengambil data "+labelTgl(start)+" \u2013 "+labelTgl(new Date(riw.dari))+" dari cloud\u2026";renderNanti();
+        if(!await tarikRiw(s,riw.dari,toko))return;riw.dari=s;ubah=true;pakaiRiw();}
+      const kunci=toko+s+e.slice(0,13);
+      if(cekJumlah&&(!riwCek[kunci]||Date.now()-riwCek[kunci]>600000)){
+        riwCek[kunci]=Date.now();
+        try{
+          const nCloud=await hitungCloud("transaksi",s,e);
+          const nHp=transaksi.filter(t=>t.waktu>=s&&t.waktu<e).length;
+          if(nCloud>nHp&&TOKO===toko){tampil=true;riwStatus="Melengkapi "+(nCloud-nHp)+" transaksi yang belum ada di HP\u2026";renderNanti();
+            if(await tarikRiw(s,e,toko))ubah=true;}
+        }catch(err){console.warn("cek jumlah",err);}
+      }
+      if(ubah){await simpanRiw(toko);pakaiRiw();}
+    }catch(err){console.error("rentang",err);}
+    finally{if(tampil||ubah){riwStatus="";renderNanti();}}
+  });
+}
+function labelTgl(d){return d.toLocaleDateString("id-ID",{day:"2-digit",month:"short"});}
 async function muatKontrol(){
   if(!db||Date.now()-kontrolAt<300000)return;kontrolAt=Date.now();
   try{
@@ -2023,7 +2087,7 @@ function htmlCupHarian(f){
 function htmlAnalisis(f,rentang,pemasukan){
   const end=rentang.end||new Date(),len=end-rentang.start;
   const pStart=new Date(rentang.start-len-1),pEnd=new Date(rentang.start-1);
-  const adaData=pStart.toISOString()>=batasSync()||(arsipDari&&arsipDari<=pStart.toISOString());
+  const adaData=!!(riw&&riw.dari&&riw.dari<=pStart.toISOString());
   const prev=trxSah().filter(t=>{const d=new Date(t.waktu);return d>=pStart&&d<=pEnd;}).reduce((s,t)=>s+t.total,0);
   const beda=prev?Math.round((pemasukan-prev)/prev*100):null;
   const avg=f.length?Math.round(pemasukan/f.length):0;
