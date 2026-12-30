@@ -2240,7 +2240,7 @@ function htmlRekapAbsen(rentang){
   const fmt=arr=>arr.length?arr.map(tglPendek).join(", "):"-";
   const list=Object.values(orang).sort((a,b)=>b.hadir.size-a.hadir.size);
   return `<div class="card"><b style="font-size:14px">\u{1F5D3}\uFE0F Rekap absen karyawan</b>
-    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">${CABANG[CB].nama} \u00B7 ${hariList.length} hari. "Tidak absen" = hari di rentang ini tanpa absen dari orang itu (termasuk jadwal libur).</div>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">${CABANG[CB].nama} \u00B7 ${hariList.length} hari. "Tidak absen" = hari di rentang ini tanpa absen dari orang itu. Outlet buka 7 hari, jadi semua hari dihitung.</div>
     ${kosong.length?`<div style="background:#fef2f2;border-radius:8px;padding:7px 9px;font-size:12px;color:#b91c1c;margin-bottom:8px"><b>\u26D4 Hari tanpa absen opening sama sekali (${kosong.length}):</b> ${fmt(kosong)}</div>`:`<div style="font-size:12px;color:#16a34a;margin-bottom:8px">\u2705 Setiap hari ada yang absen opening.</div>`}
     ${list.length?list.map(o=>{const tidak=hariList.filter(h=>!o.hadir.has(h));const tanpaCl=[...o.op].filter(h=>!o.cl.has(h)&&h!==hariBisnis(new Date()));
       return `<div style="border-top:1px solid #f1f5f9;padding:8px 0">
