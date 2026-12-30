@@ -680,7 +680,7 @@ function viewDashboard(){
     ${stat("Bulan ini",rp(pBulan))}${stat("Transaksi hari ini",nHari)}
   </div>
   <div class="stat" style="margin-top:10px">
-    ${stat("Laba bersih (bln ini)",rp(laba))}${stat("Terlaris",terlaris[0]?terlaris[0][0]:"-")}
+    ${stat("Cup terjual hari ini",Object.values(cupHariIni()).reduce((x,y)=>x+y,0)+" cup")}${stat("Terlaris",terlaris[0]?terlaris[0][0]:"-")}
     ${stat("Jam ramai",String(jamRamai).padStart(2,"0")+".00")}${stat("Perlu stok",(tipis.length+habis.length)+" item")}
   </div>
   ${htmlStatTambahan()}
@@ -692,7 +692,7 @@ function viewDashboard(){
   </div>
   ${htmlJarangLaku()}
   <div class="card"><b style="font-size:14px">Topping paling laku</b>
-    ${terlarisTop.length?terlarisTop.map((t,i)=>{const cfg=TOPPING.find(y=>y.nama===t[0]);const untung=cfg?(cfg.harga-(cfg.modal||0))*t[1]:0;return `<div class="baris"><span>${i+1}. ${t[0]}</span><b>${t[1]}x \u00B7 <span style="color:var(--hijau)">untung ${rp(untung)}</span></b></div>`;}).join(""):`<div class="kosong">Belum ada topping terpakai</div>`}
+    ${terlarisTop.length?terlarisTop.map((t,i)=>{const cfg=TOPPING.find(y=>y.nama===t[0]);const untung=cfg?(cfg.harga-(cfg.modal||0))*t[1]:0;return `<div class="baris"><span>${i+1}. ${t[0]}</span><b>${t[1]}x</b></div>`;}).join(""):`<div class="kosong">Belum ada topping terpakai</div>`}
   </div>
   ${(tipis.length||habis.length)?`<div class="alert"><b>\u26A0\uFE0F Peringatan stok</b><br>${habis.map(p=>p.nama+" (habis)").concat(tipis.map(p=>p.nama+" (sisa "+stokOf(p)+")")).join(", ")}</div>`:""}`;
 }
@@ -1491,7 +1491,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.4";
+const APP_VERSI="3.5";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2123,9 +2123,21 @@ function daftarTgl(r){
   return out;
 }
 /* ----- Target harian (diatur owner di Pengaturan) ----- */
-function targetCB(kd){return Number(((KONFIG.target||{})[kd||CB])||0);}
+/* Target harian default (arahan owner 30 Des 2026). Kalau owner sudah simpan ulang di Pengaturan, itu yang dipakai. */
+const TARGET_DEFAULT=[["jababeka",1800000],["mega",1500000],["cifest",2000000],["cives",2000000],["cijingga",1800000]];
+const TARGET_KODE={c1:1500000,c2:2000000,c3:1800000,c4:1800000};
+function targetDefault(kd){const n=((CABANG[kd]||{}).nama||"").toLowerCase();const m=TARGET_DEFAULT.find(([kw])=>n.includes(kw));return m?m[1]:(TARGET_KODE[kd]||0);}
+function targetCB(kd){kd=kd||CB;const t=KONFIG.target||{};return Number(t._v===2?(t[kd]||0):targetDefault(kd));}
+function cupHariIni(){const hb=hariBisnis(new Date()),n={};
+  for(const t of trxSah())if(hariBisnis(t.waktu)===hb)for(const it of (t.items||[])){const g=grupCup(it.ukuran);if(g)n[g]=(n[g]||0)+(Number(it.qty)||0);}
+  return n;}
 function htmlTargetHarian(){
-  const t=targetCB();if(!t)return "";
+  const t=targetCB(),uk=ukuranInfo(),cup=cupHariIni();
+  const bar=(pct,w)=>`<div style="height:12px;background:#f1f5f9;border-radius:8px;overflow:hidden;margin:6px 0 4px"><div style="height:100%;width:${Math.min(100,pct)}%;background:${w};border-radius:8px;transition:width .6s"></div></div>`;
+  const wr=p=>p>=100?"#16a34a":p>=60?"#f59e0b":"#ef4444";
+  const htmlCup=uk.length?`<div style="border-top:1px solid #f1f5f9;margin-top:10px;padding-top:8px"><b style="font-size:13px">\u{1F964} Target cup hari ini</b>
+    ${uk.map(g=>{const j=jatahCup(g.nama),c=cup[g.nama]||0,p=Math.round(c/j*100);return `<div style="margin-top:6px"><div class="baris" style="padding:0;font-size:13px"><span>${esc(g.nama)}: <b>${c}</b> dari ${j} cup</span><b style="color:${wr(p)}">${p}%</b></div>${bar(p,wr(p))}</div>`;}).join("")}</div>`:"";
+  if(!t)return htmlCup?`<div class="card" style="margin-top:0">${htmlCup.replace('border-top:1px solid #f1f5f9;margin-top:10px;padding-top:8px','')}</div>`:"";
   const hb=hariBisnis(new Date());
   const capai=trxSah().filter(x=>hariBisnis(x.waktu)===hb).reduce((s,x)=>s+x.total,0);
   const pct=Math.round(capai/t*100),kurang=Math.max(0,t-capai);
@@ -2133,6 +2145,7 @@ function htmlTargetHarian(){
   return `<div class="card" style="margin-top:0"><div class="baris" style="padding:0"><b style="font-size:14px">\u{1F3AF} Target hari ini</b><b style="color:${warna}">${pct}%</b></div>
     <div style="height:14px;background:#f1f5f9;border-radius:8px;overflow:hidden;margin:8px 0 6px"><div style="height:100%;width:${Math.min(100,pct)}%;background:${warna};border-radius:8px"></div></div>
     <div class="baris" style="padding:0;font-size:13px"><span>${rp(capai)} dari ${rp(t)}</span><span style="color:${kurang?'#64748b':'#16a34a'};font-weight:700">${kurang?"kurang "+rp(kurang):"\u{1F389} Tercapai!"}</span></div>
+    ${htmlCup}
   </div>`;
 }
 function htmlSetTarget(){
@@ -2146,7 +2159,7 @@ function htmlSetTarget(){
 }
 function simpanTarget(){
   const t={};for(const kd of Object.keys(CABANG)){const v=Number((document.getElementById("tg_"+kd)||{}).value);if(v>0)t[kd]=Math.round(v);}
-  KONFIG.target=t;simpanKonfig();alert("\u2705 Target harian tersimpan.");
+  t._v=2;KONFIG.target=t;simpanKonfig();alert("\u2705 Target harian tersimpan.");
 }
 /* ----- Perbandingan antar cabang (cuma di Laporan Cabang 1) ----- */
 let banding={kunci:"",data:null,lagi:false};
