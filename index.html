@@ -1267,6 +1267,7 @@ function viewLaporan(){
     ${Object.keys(perUkuran).length?Object.entries(perUkuran).map(([u,d])=>`<div class="baris"><span>${u} <span style="color:#94a3b8;font-size:12px">${d.qty} porsi</span></span>
       <span style="text-align:right;font-size:13px">${rp(d.rev)}<br><span style="font-size:11px;color:${d.rev-d.hpp<0?'#ef4444':'#16a34a'}">untung ${rp(d.rev-d.hpp)}</span></span></div>`).join(""):`<div class="kosong">Belum ada data</div>`}</div>
   ${htmlCupHarian(f)}
+  ${htmlRekapSemua(rentang)}
   ${htmlRekapAbsen(rentang)}
   <div class="card"><b style="font-size:14px">Untung per Menu & Ukuran</b>
     <div style="font-size:12px;color:#94a3b8;margin:4px 0 8px">Rincian paling detail \u2014 ikut HPP per menu yang lu atur di tab Produk.</div>
@@ -1493,7 +1494,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.6";
+const APP_VERSI="3.7";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2233,7 +2234,7 @@ function htmlRekapAbsen(rentang){
   const orang={};
   semua.forEach(a=>{const key=String(a.nama||"-").trim().toLowerCase();if(!orang[key])orang[key]={nama:String(a.nama||"-").trim(),hadir:new Set(),op:new Set(),cl:new Set(),telat:0,awal:0};
     const o=orang[key],h=hariBisnis(a.waktu);const nm=String(a.nama||"").trim();if(/[A-Z]/.test(nm)&&!/[A-Z]/.test(o.nama))o.nama=nm;o.hadir.add(h);(a.tipe==="opening"?o.op:o.cl).add(h);
-    (a.flag||[]).forEach(f=>{if(/^Telat/.test(f))o.telat++;if(/^Pulang awal/.test(f))o.awal++;});});
+    (a.flag||[]).forEach(f=>{if(/^Telat/.test(f)){o.telat++;o.mntTelat=(o.mntTelat||0)+menitFlag(f,"Telat");}if(/^Pulang awal/.test(f))o.awal++;});});
   const adaOpening=new Set(semua.filter(a=>a.tipe==="opening").map(a=>hariBisnis(a.waktu)));
   const kosong=hariList.filter(h=>!adaOpening.has(h));
   const fmt=arr=>arr.length?arr.map(tglPendek).join(", "):"-";
@@ -2243,7 +2244,7 @@ function htmlRekapAbsen(rentang){
     ${kosong.length?`<div style="background:#fef2f2;border-radius:8px;padding:7px 9px;font-size:12px;color:#b91c1c;margin-bottom:8px"><b>\u26D4 Hari tanpa absen opening sama sekali (${kosong.length}):</b> ${fmt(kosong)}</div>`:`<div style="font-size:12px;color:#16a34a;margin-bottom:8px">\u2705 Setiap hari ada yang absen opening.</div>`}
     ${list.length?list.map(o=>{const tidak=hariList.filter(h=>!o.hadir.has(h));const tanpaCl=[...o.op].filter(h=>!o.cl.has(h)&&h!==hariBisnis(new Date()));
       return `<div style="border-top:1px solid #f1f5f9;padding:8px 0">
-      <div class="baris" style="padding:0"><b style="font-size:13px">${esc(o.nama)}</b><span style="font-size:12px"><b style="color:#16a34a">${o.hadir.size} hari</b>${o.telat?` \u00B7 <span style="color:#ef4444">telat ${o.telat}x</span>`:""}${o.awal?` \u00B7 <span style="color:#b45309">pulang awal ${o.awal}x</span>`:""}</span></div>
+      <div class="baris" style="padding:0"><b style="font-size:13px">${esc(o.nama)}</b><span style="font-size:12px"><b style="color:#16a34a">${o.hadir.size} hari</b>${o.telat?` \u00B7 <span style="color:#ef4444">telat ${o.telat}x (${o.mntTelat||0} mnt)</span>`:""}${o.awal?` \u00B7 <span style="color:#b45309">pulang awal ${o.awal}x</span>`:""}</span></div>
       <div style="font-size:12px;color:#475569;margin-top:3px">\u2705 Masuk: ${fmt([...o.hadir].sort())}</div>
       <div style="font-size:12px;color:#94a3b8;margin-top:2px">\u2796 Tidak absen: ${fmt(tidak)}</div>
       ${tanpaCl.length?`<div style="font-size:12px;color:#b45309;margin-top:2px">\u26A0\uFE0F Opening tapi tidak closing: ${fmt(tanpaCl.sort())}</div>`:""}
@@ -2251,6 +2252,106 @@ function htmlRekapAbsen(rentang){
   </div>`;
 }
 
+/* ===== v3.7: Rekap absen SEMUA cabang (Laporan Cabang 1) — buat hitung gaji ===== */
+let rekapSemua={kunci:"",data:null,lagi:false,err:""};
+const menitFlag=(f,kw)=>{const m=String(f).match(new RegExp("^"+kw+"\\s+(\\d+)"));return m?Number(m[1]):0;};
+function susunRekapOrang(semua,hariList,j,kd){
+  const orang={},hariIni=hariBisnis(new Date(),j);
+  semua.forEach(a=>{const nm=String(a.nama||"-").trim(),key=nm.toLowerCase();
+    if(!orang[key])orang[key]={nama:nm,cabang:new Set(),hadir:new Set(),op:new Set(),cl:new Set(),telat:0,mntTelat:0,awal:0,mntAwal:0,lebih:0,mntLebih:0};
+    const o=orang[key],h=hariBisnis(a.waktu,j);
+    if(/[A-Z]/.test(nm)&&!/[A-Z]/.test(o.nama))o.nama=nm;
+    if(kd)o.cabang.add(kd);o.hadir.add(h);(a.tipe==="opening"?o.op:o.cl).add(h);
+    (a.flag||[]).forEach(f=>{let x;
+      if((x=menitFlag(f,"Telat"))){o.telat++;o.mntTelat+=x;}
+      if((x=menitFlag(f,"Pulang awal"))){o.awal++;o.mntAwal+=x;}
+      if((x=menitFlag(f,"Closing lebih"))){o.lebih++;o.mntLebih+=x;}});});
+  Object.values(orang).forEach(o=>{o.tanpaCl=[...o.op].filter(h=>!o.cl.has(h)&&h!==hariIni).sort();o.tidak=hariList.filter(h=>!o.hadir.has(h));});
+  const op=new Set(semua.filter(a=>a.tipe==="opening").map(a=>hariBisnis(a.waktu,j)));
+  const cl=new Set(semua.filter(a=>a.tipe==="closing").map(a=>hariBisnis(a.waktu,j)));
+  return {orang,tanpaOp:hariList.filter(h=>!op.has(h)),tanpaCl:hariList.filter(h=>!cl.has(h)&&h!==hariIni)};
+}
+async function ambilAbsenCabang(kd,s,e){
+  // utamakan REST + select (tanpa foto, hemat kuota & data); kalau gagal pakai SDK
+  try{
+    const url="https://firestore.googleapis.com/v1/projects/"+firebaseConfig.projectId+"/databases/(default)/documents/toko/"+kd+":runQuery?key="+firebaseConfig.apiKey;
+    const f=(op,v)=>({fieldFilter:{field:{fieldPath:"waktu"},op,value:{stringValue:v}}});
+    const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({structuredQuery:{
+      select:{fields:["id","nama","tipe","waktu","flag"].map(fieldPath=>({fieldPath}))},from:[{collectionId:"absen"}],
+      where:{compositeFilter:{op:"AND",filters:[f("GREATER_THAN_OR_EQUAL",s),f("LESS_THAN",e)]}}}})});
+    if(!r.ok)throw new Error("rest "+r.status);
+    const j=await r.json();
+    return j.filter(x=>x.document).map(x=>{const g=x.document.fields||{},sv=k=>(g[k]||{}).stringValue||"";
+      return {id:sv("id")||x.document.name.split("/").pop(),nama:sv("nama"),tipe:sv("tipe"),waktu:sv("waktu"),
+        flag:(((g.flag||{}).arrayValue||{}).values||[]).map(v=>v.stringValue||"")};});
+  }catch(err){
+    console.warn("rekap absen REST, pakai SDK",err);
+    const q=await db.collection("toko").doc(kd).collection("absen").where("waktu",">=",s).where("waktu","<",e).get();
+    return q.docs.map(d=>{const a=d.data();return {id:a.id,nama:a.nama,tipe:a.tipe,waktu:a.waktu,flag:a.flag||[]};});
+  }
+}
+async function muatRekapSemua(kunci,rentang){
+  if(rekapSemua.lagi||!db)return;
+  rekapSemua={kunci,data:null,lagi:true,err:""};render();
+  try{
+    const s=new Date(rentang.start.getTime()-3*3600000).toISOString(),e=new Date((rentang.end||new Date()).getTime()+6*3600000).toISOString();
+    const hasil=[];
+    for(const [kd,c] of Object.entries(CABANG)){
+      const j=jadwalCB(kd),hariList=daftarTgl(rentang);
+      const semua=(await ambilAbsenCabang(kd,s,e)).filter(a=>hariList.includes(hariBisnis(a.waktu,j)));
+      hasil.push({kd,nama:c.nama,...susunRekapOrang(semua,hariList,j,kd)});
+    }
+    // gabung per orang lintas cabang
+    const g={};
+    hasil.forEach(h=>Object.entries(h.orang).forEach(([key,o])=>{
+      if(!g[key])g[key]={...o,cabang:new Set(),hadir:new Set(),op:new Set(),cl:new Set(),tanpaCl:[],telat:0,mntTelat:0,awal:0,mntAwal:0,lebih:0,mntLebih:0};
+      const x=g[key];o.cabang.forEach(v=>x.cabang.add(v));o.hadir.forEach(v=>x.hadir.add(v));o.op.forEach(v=>x.op.add(v));o.cl.forEach(v=>x.cl.add(v));
+      x.tanpaCl=x.tanpaCl.concat(o.tanpaCl.map(t=>t+"|"+h.kd));
+      ["telat","mntTelat","awal","mntAwal","lebih","mntLebih"].forEach(k=>x[k]+=o[k]);
+      if(/[A-Z]/.test(o.nama)&&!/[A-Z]/.test(x.nama))x.nama=o.nama;}));
+    if(rekapSemua.kunci===kunci)rekapSemua.data={cabang:hasil,orang:Object.values(g).sort((a,b)=>b.hadir.size-a.hadir.size),hari:daftarTgl(rentang).length};
+  }catch(err){console.error("rekap semua",err);rekapSemua.err=err.message||String(err);}
+  rekapSemua.lagi=false;render();
+}
+const namaCbPendek=kd=>(CABANG[kd]?CABANG[kd].nama:kd).replace(/^Cabang\s*/i,"C").replace(/\s*\(.*\)/,"");
+function htmlRekapSemua(rentang){
+  if(CB!=="c1")return "";
+  const kunci=rentang.start.toISOString()+"|"+(rentang.end?rentang.end.toISOString():tglStr(new Date()));
+  const siap=rekapSemua.data&&rekapSemua.kunci===kunci,d=rekapSemua.data;
+  window.__rentangRekap=rentang;
+  const head=`<div class="card" style="border:1px solid #c7d2fe"><b style="font-size:14px">\u{1F465} Rekap absen SEMUA cabang (buat gaji)</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Rentang sama dengan laporan di atas (pilih "Bulan ini" atau tanggal 1\u201330). Diambil saat tombol ditekan.</div>`;
+  if(!siap)return head+(rekapSemua.lagi?`<div class="kosong">\u23F3 Mengambil absen cabang 1\u2013${Object.keys(CABANG).length}\u2026</div>`:
+    `${rekapSemua.err?`<div style="color:#ef4444;font-size:12px;margin-bottom:6px">Gagal: ${esc(rekapSemua.err)}</div>`:""}<button class="btn btn-b" onclick="muatRekapSemua('${kunci}',window.__rentangRekap)">\u{1F4E5} Tampilkan rekap semua cabang</button>`)+`</div>`;
+  const fmt=a=>a.length?a.map(tglPendek).join(", "):"-";
+  return head+`
+    <div style="font-size:12px;font-weight:700;margin:4px 0">\u26D4 Hari tanpa absen per cabang</div>
+    ${d.cabang.map(c=>`<div style="font-size:12px;padding:5px 0;border-top:1px solid #f1f5f9"><b>${esc(c.nama)}</b><br>
+      <span style="color:${c.tanpaOp.length?'#b91c1c':'#16a34a'}">Tanpa opening (${c.tanpaOp.length}): ${fmt(c.tanpaOp)}</span><br>
+      <span style="color:${c.tanpaCl.length?'#b45309':'#16a34a'}">Tanpa closing (${c.tanpaCl.length}): ${fmt(c.tanpaCl)}</span></div>`).join("")}
+    <div style="font-size:12px;font-weight:700;margin:10px 0 4px">\u{1F464} Per karyawan (${d.hari} hari)</div>
+    ${d.orang.length?d.orang.map(o=>`<div style="border-top:1px solid #f1f5f9;padding:8px 0">
+      <div class="baris" style="padding:0"><b style="font-size:13px">${esc(o.nama)} <span style="font-weight:400;color:#94a3b8;font-size:11px">${[...o.cabang].map(namaCbPendek).join(", ")}</span></b><b style="color:#16a34a;font-size:13px">${o.hadir.size} hari</b></div>
+      <div style="font-size:12px;color:#475569;margin-top:3px">Opening ${o.op.size}x \u00B7 Closing ${o.cl.size}x</div>
+      <div style="font-size:12px;margin-top:2px">${o.telat?`<span style="color:#ef4444">\u23F0 Telat ${o.telat}x, total <b>${o.mntTelat} menit</b></span>`:`<span style="color:#16a34a">\u23F0 Tidak pernah telat</span>`}
+        ${o.awal?` \u00B7 <span style="color:#b45309">pulang awal ${o.awal}x (${o.mntAwal} mnt)</span>`:""}${o.lebih?` \u00B7 <span style="color:#2563eb">closing lebih ${o.lebih}x (${o.mntLebih} mnt)</span>`:""}</div>
+      ${o.tanpaCl.length?`<div style="font-size:12px;color:#b45309;margin-top:2px">\u26A0\uFE0F Opening tapi tidak closing: ${o.tanpaCl.map(x=>{const [t,k]=x.split("|");return tglPendek(t)+" ("+namaCbPendek(k)+")";}).join(", ")}</div>`:""}
+      <div style="font-size:11px;color:#94a3b8;margin-top:2px">Masuk: ${fmt([...o.hadir].sort())}</div>
+    </div>`).join(""):`<div class="kosong">Belum ada absen di rentang ini</div>`}
+    <button class="btn btn-g" style="margin-top:8px" onclick="unduhRekapSemua()">\u2B07\uFE0F Unduh Excel (CSV) buat hitung gaji</button>
+    <button class="btn btn-g" style="margin-top:6px" onclick="rekapSemua.kunci='';render()">\u{1F504} Muat ulang</button></div>`;
+}
+function unduhRekapSemua(){
+  const d=rekapSemua.data;if(!d)return;
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const rows=[["Nama","Cabang","Hari masuk","Opening","Closing","Telat (kali)","Total telat (menit)","Pulang awal (kali)","Pulang awal (menit)","Closing lebih (kali)","Closing lebih (menit)","Opening tanpa closing","Tanggal masuk"]];
+  d.orang.forEach(o=>rows.push([o.nama,[...o.cabang].map(k=>CABANG[k]?CABANG[k].nama:k).join(" / "),o.hadir.size,o.op.size,o.cl.size,o.telat,o.mntTelat,o.awal,o.mntAwal,o.lebih,o.mntLebih,o.tanpaCl.map(x=>x.split("|")[0]).join(" "),[...o.hadir].sort().join(" ")]));
+  rows.push([]);rows.push(["Cabang","Hari tanpa opening","Tanggal","Hari tanpa closing","Tanggal"]);
+  d.cabang.forEach(c=>rows.push([c.nama,c.tanpaOp.length,c.tanpaOp.join(" "),c.tanpaCl.length,c.tanpaCl.join(" ")]));
+  const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="rekap-absen-semua-cabang-"+labelRentang(window.__rentangRekap||rentangLaporan()).replace(/[^\w\- ]+/g,"").replace(/\s+/g,"_")+".csv";
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
 /* ==================== v2.7: LAPORAN MINGGUAN OTOMATIS KE GRUP DIREKSI ====================
    Tiap Senin mulai jam 08.00: HP mana pun yang lagi buka app menyusun laporan minggu lalu
    (Senin-Minggu) untuk SEMUA cabang, lalu kirim sekali ke grup lewat relay Apps Script.
