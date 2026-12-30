@@ -221,6 +221,7 @@ let unsubs=[];
 function stopSync(){unsubs.forEach(u=>{try{u();}catch(e){}});unsubs=[];}
 function mulaiSync(){
   stopSync();
+  try{dengarPengumuman();unsubPeringkat&&unsubPeringkat();unsubPeringkat=null;dengarPeringkat();}catch(e){console.warn(e);}
   unsubs.push(ref("produk").onSnapshot(snap=>{
     produk=snap.docs.map(d=>d.data());saveG("produk",produk);
     if(["dashboard","kasir","produk","stok"].includes(halaman))renderNanti();
@@ -553,6 +554,7 @@ function bukaPengaturanOwner(){
       <span style="flex:1;font-size:13px">${c.nama}</span>
       <input type="tel" id="wa_${kode}" value="${(KONFIG.waCabang||{})[kode]||""}" placeholder="08xxxx" style="flex:1.2;width:0;padding:6px 8px;font-size:13px"></div>`).join("")}
     <button class="btn btn-b" style="margin-top:8px" onclick="simpanWA()">Simpan No. WA</button>
+    ${CB==="c1"?htmlSetPengumuman():""}
     ${htmlSetTarget()}
     ${htmlAnti()}
     <div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
@@ -674,7 +676,7 @@ function viewDashboard(){
   const tipis=produk.filter(p=>p.aktif&&stokDiatur(p)&&stokOf(p)>0&&stokOf(p)<=p.minStok);
   const habis=produk.filter(p=>p.aktif&&stokDiatur(p)&&stokOf(p)<=0);
 
-  return `<h2>Dashboard</h2>${htmlTargetHarian()}
+  return `<h2>Dashboard</h2>${htmlPesanOwner()}${htmlPeringkat()}${htmlTargetHarian()}${htmlChecklist()}
   <div class="stat">
     ${stat("Hari ini",rp(pHari))}${stat("Minggu ini",rp(pMinggu))}
     ${stat("Bulan ini",rp(pBulan))}${stat("Transaksi hari ini",nHari)}
@@ -1491,7 +1493,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.5";
+const APP_VERSI="3.6";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2145,6 +2147,7 @@ function htmlTargetHarian(){
   return `<div class="card" style="margin-top:0"><div class="baris" style="padding:0"><b style="font-size:14px">\u{1F3AF} Target hari ini</b><b style="color:${warna}">${pct}%</b></div>
     <div style="height:14px;background:#f1f5f9;border-radius:8px;overflow:hidden;margin:8px 0 6px"><div style="height:100%;width:${Math.min(100,pct)}%;background:${warna};border-radius:8px"></div></div>
     <div class="baris" style="padding:0;font-size:13px"><span>${rp(capai)} dari ${rp(t)}</span><span style="color:${kurang?'#64748b':'#16a34a'};font-weight:700">${kurang?"kurang "+rp(kurang):"\u{1F389} Tercapai!"}</span></div>
+    ${kurang?(()=>{const nC=Object.values(cup).reduce((x,y)=>x+y,0);const per=nC&&capai?capai/nC:12000;const butuh=Math.ceil(kurang/per);return `<div style="margin-top:8px;background:#eff6ff;border-radius:10px;padding:8px 10px;font-size:13px">\u23F3 Butuh <b>\u00B1${butuh} cup lagi</b> buat capai target. Ayo bisa! \u{1F525}</div>`;})():""}
     ${htmlCup}
   </div>`;
 }
@@ -2559,7 +2562,7 @@ function cekPengingat2(){
         (!c.gratis.length?"\u26A0\uFE0F Jatah gratis belum diinput \u2014 kalau sudah diambil, input di Kasir (metode <b>Gratis</b>).":"")));}
     // tiap 3 jam setelah opening: cek kebersihan
     const ke=Math.floor((now-tOpen)/(3*3600000));
-    if(ke>=1)sekali("bersih_"+kk+"_"+ke,()=>popupPengingat("\u{1F9F9} Cek kebersihan booth","Lap meja & etalase, buang sampah, rapikan cup & topping. Booth bersih = pembeli betah \u2728","#0ea5e9"));
+    if(ke>=1)sekali("bersih_"+kk+"_"+ke,()=>popupPengingat("\u{1F9F9} Cek kebersihan booth","Lap meja & etalase, buang sampah, rapikan cup & topping. Booth bersih = pembeli betah \u2728<br><button class=\"btn btn-h btn-sm\" style=\"margin-top:8px\" onclick=\"this.closest('[id^=p]').remove();tandaiBersih(false)\">\u2705 Sudah dicek</button>","#0ea5e9"));
     // waktu sholat
     const ws=waktuSholat(now);
     for(const [n,t] of Object.entries(ws)){const sel=(now-t)/60000;
@@ -2571,6 +2574,97 @@ function cekPengingat2(){
   }catch(e){console.warn("pengingat2",e);}
 }
 setInterval(cekPengingat2,60000);setTimeout(cekPengingat2,12000);
+
+/* ==================== v3.6: pesan owner, peringkat cabang, checklist shift ==================== */
+let pengumuman=null,peringkat={hb:"",data:{}},unsubPeringkat=null,kirimOmzetAt=0;
+function hbSekarang(){return hariBisnis(new Date());}
+function omzetHariIni(){const hb=hbSekarang();return trxSah().filter(t=>hariBisnis(t.waktu)===hb).reduce((s,t)=>s+t.total,0);}
+function dengarPengumuman(){
+  if(!db)return;
+  unsubs.push(db.collection("config").doc("pengumuman").onSnapshot(d=>{
+    pengumuman=d.exists?d.data():null;
+    if(pengumuman&&pengumuman.teks&&pengumuman.at)sekali("pesan_"+pengumuman.at,()=>popupPengingat("\u{1F4E3} Pesan dari Owner",esc(pengumuman.teks).replace(/\n/g,"<br>"),"#7c3aed"));
+    if(halaman==="dashboard")renderNanti();
+  },e=>console.warn("pengumuman",e)));
+}
+function dengarPeringkat(){
+  if(!db)return;const hb=hbSekarang();
+  if(peringkat.hb===hb&&unsubPeringkat)return;
+  if(unsubPeringkat)try{unsubPeringkat();}catch(e){}
+  peringkat={hb,data:{}};
+  unsubPeringkat=db.collection("config").doc("peringkat_"+hb).onSnapshot(d=>{
+    peringkat.data=d.exists?(d.data()||{}):{};if(halaman==="dashboard")renderNanti();
+  },e=>{console.warn("peringkat",e);unsubPeringkat=null;});
+}
+function kirimOmzet(){
+  if(!db||!adaCloud())return;dengarPeringkat();
+  const o=omzetHariIni(),ada=Number((peringkat.data||{})[CB])||0;
+  if(o<=ada||Date.now()-kirimOmzetAt<120000)return;
+  kirimOmzetAt=Date.now();
+  db.collection("config").doc("peringkat_"+peringkat.hb).set({[CB]:o},{merge:true}).catch(e=>console.warn("kirim omzet",e));
+}
+setInterval(kirimOmzet,60000);setTimeout(kirimOmzet,8000);
+function htmlPesanOwner(){
+  if(!pengumuman||!pengumuman.teks)return "";
+  return `<div class="card" style="margin-top:0;background:linear-gradient(135deg,#ede9fe,#faf5ff);border:1px solid #ddd6fe">
+    <b style="font-size:14px;color:#6d28d9">\u{1F4E3} Pesan dari Owner</b>
+    <div style="font-size:14px;margin-top:6px;line-height:1.5">${esc(pengumuman.teks).replace(/\n/g,"<br>")}</div>
+    <div style="font-size:11px;color:#8b5cf6;margin-top:6px">${new Date(pengumuman.at).toLocaleString("id-ID",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div>`;
+}
+function htmlPeringkat(){
+  const d=peringkat.data||{},me=omzetHariIni();
+  const lain=Object.keys(CABANG).filter(k=>k!==CB&&Number(d[k])>0).map(k=>Number(d[k]));
+  if(!lain.length)return "";
+  const rank=1+lain.filter(v=>v>me).length,total=lain.length+1;
+  let ikon,pesan,bg;
+  if(rank===1){ikon="\u{1F3C6}";pesan="Cabang kamu <b>peringkat 1</b> hari ini! Mantap, pertahankan ya!";bg="#dcfce7";}
+  else if(rank===total){ikon="\u{1F4AA}";pesan="Cabang kamu <b>peringkat terakhir</b> nih. Ayo semangat, tambah lagi penjualannya!";bg="#fee2e2";}
+  else{ikon=rank===2?"\u{1F948}":"\u{1F949}";pesan=`Cabang kamu <b>peringkat ${rank}</b> hari ini. Ayo kejar peringkat 1!`;bg="#fef3c7";}
+  return `<div class="card" style="margin-top:0;background:${bg};display:flex;gap:10px;align-items:center"><div style="font-size:34px;line-height:1">${ikon}</div><div style="font-size:14px;line-height:1.45">${pesan}</div></div>`;
+}
+function kunciBersih(){return "bersih_"+CB+"_"+hbSekarang();}
+function daftarBersih(){try{return JSON.parse(localStorage.getItem(kunciBersih())||"[]");}catch(e){return [];}}
+function tandaiBersih(tanya=true){
+  if(tanya&&!confirm("Booth sudah dicek & dibersihkan?"))return;
+  const a=daftarBersih();a.push(Date.now());try{localStorage.setItem(kunciBersih(),JSON.stringify(a));}catch(e){}
+  logAksi("bersih","Cek kebersihan booth ke-"+a.length);render();
+}
+function htmlChecklist(){
+  const j=jadwalCB(),hb=hbSekarang();
+  const hari=absen.filter(x=>hariBisnis(x.waktu,j)===hb);
+  const op=hari.some(x=>x.tipe==="opening"),cl=hari.some(x=>x.tipe==="closing");
+  const c=cekHariIni(),b=daftarBersih(),akhir=b.length?b[b.length-1]:0,bersihOk=akhir&&Date.now()-akhir<3*3600000;
+  const item=[
+    ["\u{1F305}","Absen opening + kembalian Rp100.000",op,"ganti('absen')"],
+    ["\u{1F4B8}","Catat pengeluaran (es, dll)",c.kel.length>0,"ganti('keluar')"],
+    ["\u{1F381}","Input jatah gratis",c.gratis.length>0,"ganti('kasir')"],
+    ["\u{1F9F9}","Cek kebersihan booth"+(b.length?` <span style="color:#64748b;font-size:11px">(terakhir ${jamStr(akhir)} \u00B7 ${b.length}x)</span>`:""),bersihOk,"tandaiBersih()"],
+    ["\u{1F303}","Absen closing",cl,"ganti('absen')"]];
+  const n=item.filter(x=>x[2]).length;
+  return `<div class="card" style="margin-top:0"><div class="baris" style="padding:0"><b style="font-size:14px">\u2705 Checklist shift hari ini</b><b style="color:${n===item.length?'#16a34a':'#64748b'}">${n}/${item.length}</b></div>
+    ${item.map(([ik,l,ok,aksi])=>`<div onclick="${aksi}" style="display:flex;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid #f1f5f9;cursor:pointer">
+      <span style="width:24px;height:24px;border-radius:7px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:14px;${ok?'background:#16a34a;color:#fff':'border:2px solid #cbd5e1'}">${ok?"\u2713":""}</span>
+      <span style="font-size:13.5px;flex:1;${ok?'color:#94a3b8;text-decoration:line-through':''}">${ik} ${l}</span>
+      ${ok?"":`<span style="font-size:11px;color:#2563eb;font-weight:700">${aksi.startsWith("tandai")?"Tandai":"Isi \u203A"}</span>`}</div>`).join("")}
+    <div style="font-size:11px;color:#94a3b8;margin-top:4px">Kebersihan dicek ulang tiap 3 jam.</div></div>`;
+}
+function htmlSetPengumuman(){
+  return `<div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
+    <b style="font-size:14px">\u{1F4E3} Pesan / promo untuk semua cabang</b>
+    <div style="font-size:12px;color:#64748b;margin:4px 0 8px">Muncul di Dashboard semua HP kasir + pop-up sekali.</div>
+    <textarea id="pesanOwner" rows="3" placeholder="mis. Promo beli 2 gratis topping sampai Minggu!" style="width:100%;box-sizing:border-box">${esc((pengumuman&&pengumuman.teks)||"")}</textarea>
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:6px">
+      <button class="btn btn-b" onclick="simpanPengumuman()">Kirim pesan</button>
+      <button class="btn btn-g" onclick="simpanPengumuman(true)">Hapus</button></div>`;
+}
+function simpanPengumuman(hapus){
+  if(!db||!adaCloud()){alert("Lagi offline, sambungkan internet dulu.");return;}
+  const teks=hapus?"":(document.getElementById("pesanOwner").value||"").trim();
+  if(!hapus&&!teks){alert("Tulis pesannya dulu.");return;}
+  db.collection("config").doc("pengumuman").set({teks,at:new Date().toISOString()})
+    .then(()=>alert(hapus?"\u2705 Pesan dihapus dari semua cabang.":"\u2705 Pesan terkirim ke semua cabang."))
+    .catch(e=>alert("Gagal kirim: "+e.message));
+}
 
 /* ---------- util ---------- */
 function modal(html){document.getElementById("modalArea").innerHTML=`<div class="modal" onclick="if(event.target===this)tutupModal()"><div class="sheet">${html}</div></div>`;}
