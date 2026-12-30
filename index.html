@@ -1327,8 +1327,7 @@ function viewAbsen(){
     <div style="flex:1">
       <b>${a.nama}</b>
       <div style="font-size:12px;color:#94a3b8;margin-top:2px">${new Date(a.waktu).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})} \u00B7 ${a.tipe==="opening"?"\u{1F305} Opening":"\u{1F303} Closing"}</div>
-      ${(a.flag||[]).length?`<div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px">${a.flag.map(f=>`<span class="tag" style="background:#fee2e2;color:#b91c1c">${esc(f)}</span>`).join("")}</div>`:""}
-      ${a.hasil?`<div style="font-size:11px;color:#2563eb;margin-top:3px;cursor:pointer" onclick="lihatClosing('${a.id}')">\u{1F4CA} Lihat laporan closing</div>`:""}
+      ${a.hasil?`<div style="font-size:11px;color:#16a34a;margin-top:3px">\u2705 Laporan closing terkirim ke owner</div>`:""}
     </div>
     <button class="ico-btn" style="background:#fee2e2" onclick="hapusAbsen('${a.id}')">\u{1F5D1}\uFE0F</button>
   </div>`;
@@ -1492,7 +1491,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="3.3";
+const APP_VERSI="3.4";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -1749,6 +1748,7 @@ function teksClosing(h,nama,waktu){
   return L.join("\n");
 }
 function lihatClosing(id){
+  if(halaman!=="laporan"){pakaiPinOwner(()=>{halaman="laporan";render();lihatClosing(id);});return;}
   const c=absen.find(x=>x.id===id);if(!c||!c.hasil)return;
   modal(`<div><pre style="white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.5">${esc(teksClosing(c.hasil,c.nama,c.waktu))}</pre>
     <button class="btn btn-h" style="margin-top:10px" onclick="tutupModal()">Tutup</button></div>`);
