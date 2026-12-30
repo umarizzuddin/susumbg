@@ -254,7 +254,7 @@ function mulaiSync(){
       waCabang:d.waCabang||KONFIG.waCabang||{},
       anti:d.anti||KONFIG.anti||{},
       jadwal:d.jadwal||KONFIG.jadwal||{},
-      target:d.target||KONFIG.target||{}};
+      target:d.target||KONFIG.target||{},gaji:d.gaji||KONFIG.gaji||{}};
     saveG("konfig",KONFIG);
     susunCabang(KONFIG);gambarLabelCabang();
     if(!CABANG[CB]){terapkanCabang("c1");return;}
@@ -333,7 +333,7 @@ function pinOwnerCabang(kode){
 }
 let TOPPING=(KONFIG.topping&&KONFIG.topping.length)?KONFIG.topping:TOPPING_AWAL;
 let UKURAN=(KONFIG.ukuran&&KONFIG.ukuran.length)?KONFIG.ukuran:UKURAN_AWAL;
-function objKonfig(){return {topping:TOPPING,ukuran:UKURAN,pin:KONFIG.pin||"",pinCabang:KONFIG.pinCabang||{},pinOwner:KONFIG.pinOwner||{},qr:KONFIG.qr||"",cabangExtra:KONFIG.cabangExtra||{},namaCabang:KONFIG.namaCabang||{},waCabang:KONFIG.waCabang||{},anti:KONFIG.anti||{},jadwal:KONFIG.jadwal||{},target:KONFIG.target||{}};}
+function objKonfig(){return {topping:TOPPING,ukuran:UKURAN,pin:KONFIG.pin||"",pinCabang:KONFIG.pinCabang||{},pinOwner:KONFIG.pinOwner||{},qr:KONFIG.qr||"",cabangExtra:KONFIG.cabangExtra||{},namaCabang:KONFIG.namaCabang||{},waCabang:KONFIG.waCabang||{},anti:KONFIG.anti||{},jadwal:KONFIG.jadwal||{},target:KONFIG.target||{},gaji:KONFIG.gaji||{}};}
 function simpanKonfig(){KONFIG.topping=TOPPING;KONFIG.ukuran=UKURAN;saveG("konfig",KONFIG);dbSet("config","app",objKonfig());}
 function ubahModalTopping(i,v){TOPPING[i]=({...TOPPING[i],modal:Math.max(0,Number(v)||0)});simpanKonfig();}
 function ubahModalUkuranProduk(id,ukuranNama,v){
@@ -554,7 +554,7 @@ function bukaPengaturanOwner(){
       <span style="flex:1;font-size:13px">${c.nama}</span>
       <input type="tel" id="wa_${kode}" value="${(KONFIG.waCabang||{})[kode]||""}" placeholder="08xxxx" style="flex:1.2;width:0;padding:6px 8px;font-size:13px"></div>`).join("")}
     <button class="btn btn-b" style="margin-top:8px" onclick="simpanWA()">Simpan No. WA</button>
-    ${CB==="c1"?htmlSetPengumuman():""}
+    ${CB==="c1"?htmlSetPengumuman()+htmlSetGaji():""}
     ${htmlSetTarget()}
     ${htmlAnti()}
     <div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div>
@@ -1507,7 +1507,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.0";
+const APP_VERSI="4.1";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2250,8 +2250,8 @@ function htmlRekapAbsen(rentang){
   const semua=unikGabung(absen,absenArsip).filter(a=>dalamRentang(a.waktu,rentang));
   const hariList=daftarTgl(rentang);
   const orang={};
-  semua.forEach(a=>{const key=String(a.nama||"-").trim().toLowerCase();if(!orang[key])orang[key]={nama:String(a.nama||"-").trim(),hadir:new Set(),op:new Set(),cl:new Set(),telat:0,awal:0};
-    const o=orang[key],h=hariBisnis(a.waktu);const nm=String(a.nama||"").trim();if(/[A-Z]/.test(nm)&&!/[A-Z]/.test(o.nama))o.nama=nm;o.hadir.add(h);(a.tipe==="opening"?o.op:o.cl).add(h);
+  semua.forEach(a=>{const key=kunciNama(a.nama);if(!orang[key])orang[key]={nama:namaTampil(a.nama),hadir:new Set(),op:new Set(),cl:new Set(),telat:0,awal:0};
+    const o=orang[key],h=hariBisnis(a.waktu);o.hadir.add(h);(a.tipe==="opening"?o.op:o.cl).add(h);
     (a.flag||[]).forEach(f=>{if(/^Telat/.test(f)){o.telat++;o.mntTelat=(o.mntTelat||0)+menitFlag(f,"Telat");}if(/^Pulang awal/.test(f))o.awal++;});});
   const adaOpening=new Set(semua.filter(a=>a.tipe==="opening").map(a=>hariBisnis(a.waktu)));
   const kosong=hariList.filter(h=>!adaOpening.has(h));
@@ -2275,7 +2275,7 @@ let rekapSemua={kunci:"",data:null,lagi:false,err:""};
 const menitFlag=(f,kw)=>{const m=String(f).match(new RegExp("^"+kw+"\\s+(\\d+)"));return m?Number(m[1]):0;};
 function susunRekapOrang(semua,hariList,j,kd){
   const orang={},perHari={},hariIni=hariBisnis(new Date(),j);
-  semua.forEach(a=>{const nm=String(a.nama||"-").trim(),key=nm.toLowerCase();
+  semua.forEach(a=>{const nm=namaTampil(a.nama),key=kunciNama(a.nama);
     if(!orang[key])orang[key]={nama:nm,cabang:new Set(),hadir:new Set(),ft:new Set(),pt:new Set(),op:new Set(),cl:new Set(),telat:0,mntTelat:0,awal:0,mntAwal:0,lebih:0,mntLebih:0};
     const o=orang[key],h=hariBisnis(a.waktu,j);
     (a.status==="part"?o.pt:o.ft).add(h);
@@ -2286,7 +2286,7 @@ function susunRekapOrang(semua,hariList,j,kd){
       if((x=menitFlag(f,"Telat"))){o.telat++;o.mntTelat+=x;}
       if((x=menitFlag(f,"Pulang awal"))){o.awal++;o.mntAwal+=x;}
       if((x=menitFlag(f,"Closing lebih"))){o.lebih++;o.mntLebih+=x;}});});
-  Object.values(orang).forEach(o=>{o.pt.forEach(h=>o.ft.delete(h));o.tanpaCl=[...o.op].filter(h=>!o.cl.has(h)&&h!==hariIni).sort();o.tidak=hariList.filter(h=>!o.hadir.has(h));});
+  Object.values(orang).forEach(o=>{o.ft.forEach(h=>o.pt.delete(h));o.tanpaCl=[...o.op].filter(h=>!o.cl.has(h)&&h!==hariIni).sort();o.tidak=hariList.filter(h=>!o.hadir.has(h));});
   const ftAbs=semua.filter(a=>a.status!=="part");
   const op=new Set(ftAbs.filter(a=>a.tipe==="opening").map(a=>hariBisnis(a.waktu,j)));
   const cl=new Set(ftAbs.filter(a=>a.tipe==="closing").map(a=>hariBisnis(a.waktu,j)));
@@ -2317,7 +2317,9 @@ async function ambilRekap(kd,col,{fields,dari,sampai,eq}){
     return res.docs.map(d=>{const a=d.data(),o={};fields.forEach(f=>{const k=f.split(".")[0];o[k]=a[k];});o.id=a.id||d.id;return o;}).filter(o=>!eq||(o.waktu>=dari&&o.waktu<sampai));
   }
 }
-const kunciNama=n=>String(n||"-").trim().toLowerCase();
+const kunciNama=n=>(String(n||"-").trim().toLowerCase().split(/\s+/)[0]||"-");
+const namaTampil=n=>{const k=kunciNama(n);return k.charAt(0).toUpperCase()+k.slice(1);};
+function tarifGaji(){const g=KONFIG.gaji||{};return {ft:Number(g.ft)||70000,pt:Number(g.pt)||40000};}
 const ITEM_CK=[["op","opening"],["kel","pengeluaran"],["gr","jatah gratis"],["br","kebersihan"],["cl","closing"]];
 function detailCabang(kd,j,hariList,semua,trxGratis,trxBatal,kel,bersih,orang){
   const hariIni=hariBisnis(new Date(),j),H=w=>hariBisnis(w,j);
@@ -2389,6 +2391,14 @@ async function muatRekapSemua(kunci,rentang){
   }catch(err){console.error("rekap semua",err);rekapSemua.err=err.message||String(err);}
   rekapSemua.lagi=false;render();
 }
+function gajiOrang(o){
+  const t=tarifGaji(),ft={},pt={};
+  [...o.ft].forEach(x=>{const [h,kd]=x.split("|");(ft[h]=ft[h]||[]).push(kd);});
+  [...o.pt].forEach(x=>{const [h,kd]=x.split("|");if(!ft[h])(pt[h]=pt[h]||[]).push(kd);});
+  const nF=Object.keys(ft).length,nP=Object.keys(pt).length;
+  const rinci=[...Object.entries(ft).map(([h,k])=>({h,st:"Full time",kd:k,rp:t.ft})),...Object.entries(pt).map(([h,k])=>({h,st:"Part time",kd:k,rp:t.pt}))].sort((a,b)=>a.h<b.h?-1:1);
+  return {nF,nP,gF:nF*t.ft,gP:nP*t.pt,total:nF*t.ft+nP*t.pt,rinci,t};
+}
 const namaCbPendek=kd=>(CABANG[kd]?CABANG[kd].nama:kd).replace(/^Cabang\s*/i,"C").replace(/\s*\(.*\)/,"");
 function htmlRekapSemua(rentang){
   if(CB!=="c1")return "";
@@ -2409,10 +2419,19 @@ function htmlRekapSemua(rentang){
         return `<br><span style="color:#475569">\u{1F7E2} Full time ${tf} hari-orang \u00B7 \u{1F7E1} Part time ${tp} hari-orang</span>
         <details style="margin-top:3px"><summary style="cursor:pointer;color:#2563eb">\u{1F4C5} Lihat per hari</summary>
         ${hs.map(h=>{const d=c.perHari[h];return `<div style="padding:3px 0;border-top:1px dashed #f1f5f9">${tglPendek(h)}: <b>${d.ft.size} full time</b>${d.ft.size?" ("+[...d.ft].map(esc).join(", ")+")":""}${d.pt.size?` \u00B7 <b style="color:#b45309">${d.pt.size} part time</b> (${[...d.pt].map(esc).join(", ")})`:""}</div>`;}).join("")}</details>`;})()}</div>`).join("")}
+    ${(()=>{const gs=d.orang.map(gajiOrang),tot=gs.reduce((x,g)=>x+g.total,0),t=tarifGaji();return `<div style="margin:10px 0 4px;background:#ecfdf5;border-radius:10px;padding:9px 11px">
+      <div class="baris" style="padding:0"><b style="font-size:14px">\u{1F4B0} Total gaji semua karyawan</b><b style="font-size:15px;color:#16a34a">${rp(tot)}</b></div>
+      <div style="font-size:11px;color:#64748b;margin-top:3px">Full time ${rp(t.ft)}/hari \u00B7 Part time ${rp(t.pt)}/hari \u00B7 tanpa potongan telat. Ubah tarif di \u2699\uFE0F Pengaturan Owner (Cabang 1).</div>
+      ${d.orang.map((o,i)=>`<div class="baris" style="padding:2px 0;font-size:12px"><span>${esc(o.nama)}</span><b>${rp(gs[i].total)}</b></div>`).join("")}</div>`;})()}
     <div style="font-size:12px;font-weight:700;margin:10px 0 4px">\u{1F464} Per karyawan (${d.hari} hari)</div>
     ${d.orang.length?d.orang.map(o=>`<div style="border-top:1px solid #f1f5f9;padding:8px 0">
       <div class="baris" style="padding:0"><b style="font-size:13px">${esc(o.nama)} <span style="font-weight:400;color:#94a3b8;font-size:11px">${[...o.cabang].map(namaCbPendek).join(", ")}</span></b><b style="color:#16a34a;font-size:13px">${o.hadir.size} hari</b></div>
-      <div style="font-size:12px;color:#475569;margin-top:3px">\u{1F7E2} Full time <b>${o.ft.size}</b> hari \u00B7 \u{1F7E1} Part time <b>${o.pt.size}</b> hari \u00B7 Opening ${o.op.size}x \u00B7 Closing ${o.cl.size}x</div>
+      ${(()=>{const g=gajiOrang(o);return `<div style="margin-top:5px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 9px;font-size:12px">
+        \u{1F4B0} <b>Gaji: ${rp(g.total)}</b><br>
+        <span style="color:#475569">\u{1F7E2} Full time ${g.nF} hari \u00D7 ${rp(g.t.ft)} = ${rp(g.gF)}${g.nP?`<br>\u{1F7E1} Part time ${g.nP} hari \u00D7 ${rp(g.t.pt)} = ${rp(g.gP)}`:""}</span>
+        <details style="margin-top:3px"><summary style="cursor:pointer;color:#2563eb">\u{1F4C5} Rincian gaji per hari</summary>
+        ${g.rinci.map(r=>`<div style="padding:2px 0;border-top:1px dashed #dcfce7">${tglPendek(r.h)} \u00B7 ${r.kd.map(namaCbPendek).join("/")} \u00B7 ${r.st} \u00B7 <b>${rp(r.rp)}</b></div>`).join("")}</details></div>`;})()}
+      <div style="font-size:12px;color:#475569;margin-top:3px">Opening ${o.op.size}x \u00B7 Closing ${o.cl.size}x</div>
       <div style="font-size:12px;margin-top:2px">${o.telat?`<span style="color:#ef4444">\u23F0 Telat ${o.telat}x, total <b>${o.mntTelat} menit</b></span>`:`<span style="color:#16a34a">\u23F0 Tidak pernah telat</span>`}
         ${o.awal?` \u00B7 <span style="color:#b45309">pulang awal ${o.awal}x (${o.mntAwal} mnt)</span>`:""}${o.lebih?` \u00B7 <span style="color:#2563eb">closing lebih ${o.lebih}x (${o.mntLebih} mnt)</span>`:""}</div>
       ${o.tanpaCl.length?`<div style="font-size:12px;color:#b45309;margin-top:2px">\u26A0\uFE0F Opening tapi tidak closing: ${o.tanpaCl.map(x=>{const [t,k]=x.split("|");return tglPendek(t)+" ("+namaCbPendek(k)+")";}).join(", ")}</div>`:""}
@@ -2432,12 +2451,15 @@ function htmlRekapSemua(rentang){
 function unduhRekapSemua(){
   const d=rekapSemua.data;if(!d)return;
   const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  const rows=[["Nama","Cabang","Hari masuk","Full time (hari)","Part time (hari)","Opening","Closing","Telat (kali)","Total telat (menit)","Pulang awal (kali)","Pulang awal (menit)","Closing lebih (kali)","Closing lebih (menit)","Opening tanpa closing","Tanggal masuk","Jatah gratis (kali)","Batal transaksi (kali)","Cek kebersihan (kali)","Checklist lengkap (hari)","Hari kerja FT","Checklist tidak lengkap","Uang laci kurang (kali)","Uang laci kurang (Rp)","Cup kurang (kali)","Cup kurang (jumlah)"]];
-  d.orang.forEach(o=>rows.push([o.nama,[...o.cabang].map(k=>CABANG[k]?CABANG[k].nama:k).join(" / "),o.hadir.size,o.ft.size,o.pt.size,o.op.size,o.cl.size,o.telat,o.mntTelat,o.awal,o.mntAwal,o.lebih,o.mntLebih,o.tanpaCl.map(x=>x.split("|")[0]).join(" "),[...o.hadir].sort().join(" "),
+  const rows=[["Nama","Cabang","Hari masuk","Full time (hari)","Part time (hari)","Gaji full time (Rp)","Gaji part time (Rp)","TOTAL GAJI (Rp)","Opening","Closing","Telat (kali)","Total telat (menit)","Pulang awal (kali)","Pulang awal (menit)","Closing lebih (kali)","Closing lebih (menit)","Opening tanpa closing","Tanggal masuk","Jatah gratis (kali)","Batal transaksi (kali)","Cek kebersihan (kali)","Checklist lengkap (hari)","Hari kerja FT","Checklist tidak lengkap","Uang laci kurang (kali)","Uang laci kurang (Rp)","Cup kurang (kali)","Cup kurang (jumlah)"]];
+  d.orang.forEach(o=>rows.push([o.nama,[...o.cabang].map(k=>CABANG[k]?CABANG[k].nama:k).join(" / "),o.hadir.size,...(g=>[g.nF,g.nP,g.gF,g.gP,g.total])(gajiOrang(o)),o.op.size,o.cl.size,o.telat,o.mntTelat,o.awal,o.mntAwal,o.lebih,o.mntLebih,o.tanpaCl.map(x=>x.split("|")[0]).join(" "),[...o.hadir].sort().join(" "),
     ...(()=>{const xs=Object.entries(o.perCab||{}),sum=k=>xs.reduce((y,[,x])=>y+x[k],0);
       return [sum("gratis"),sum("batal"),sum("bersih"),sum("ckLengkap"),sum("ckHari"),xs.map(([kd,x])=>x.ckKurang.map(k=>k.h+" "+namaCbPendek(kd)+": "+k.kurang.join("/")).join("; ")).filter(Boolean).join("; "),sum("laciN"),sum("laciRp"),sum("cupN"),sum("cupQty")];})()]));
   rows.push([]);rows.push(["Cabang","Hari tanpa opening","Tanggal","Hari tanpa closing","Tanggal"]);
   d.cabang.forEach(c=>rows.push([c.nama,c.tanpaOp.length,c.tanpaOp.join(" "),c.tanpaCl.length,c.tanpaCl.join(" ")]));
+  rows.push([]);rows.push(["Nama","Tanggal","Cabang","Status","Gaji hari itu (Rp)"]);
+  d.orang.forEach(o=>gajiOrang(o).rinci.forEach(r=>rows.push([o.nama,r.h,r.kd.map(k=>CABANG[k]?CABANG[k].nama:k).join(" / "),r.st,r.rp])));
+  rows.push([]);rows.push(["TOTAL GAJI SEMUA","","","",d.orang.reduce((x,o)=>x+gajiOrang(o).total,0)]);
   rows.push([]);rows.push(["Cabang","Tanggal","Jumlah full time","Nama full time","Jumlah part time","Nama part time"]);
   d.cabang.forEach(c=>Object.keys(c.perHari).sort().forEach(h=>{const x=c.perHari[h];rows.push([c.nama,h,x.ft.size,[...x.ft].join(", "),x.pt.size,[...x.pt].join(", ")]);}));
   const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(q).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
@@ -2850,6 +2872,13 @@ function htmlSetPengumuman(){
       <button class="btn btn-b" onclick="simpanPengumuman()">Kirim pesan</button>
       <button class="btn btn-g" onclick="simpanPengumuman(true)">Hapus</button></div>`;
 }
+function htmlSetGaji(){const t=tarifGaji();
+  return `<div style="border-top:1px dashed #cbd5e1;margin:14px 0 10px"></div><b style="font-size:14px">\u{1F4B0} Tarif gaji per hari</b>
+    <div class="row2" style="margin-top:6px"><label><span>Full time (Rp)</span><input id="gjFt" type="number" value="${t.ft}"></label><label><span>Part time (Rp)</span><input id="gjPt" type="number" value="${t.pt}"></label></div>
+    <button class="btn btn-b" style="margin-top:6px" onclick="simpanGaji()">Simpan tarif gaji</button>`;}
+function simpanGaji(){const ft=Number(document.getElementById("gjFt").value),pt=Number(document.getElementById("gjPt").value);
+  if(!(ft>0)||!(pt>0)){alert("Isi tarif gaji dengan benar.");return;}
+  KONFIG.gaji={ft,pt};simpanKonfig();rekapSemua.kunci="";alert("\u2705 Tarif gaji tersimpan.");}
 function simpanPengumuman(hapus){
   if(!db||!adaCloud()){alert("Lagi offline, sambungkan internet dulu.");return;}
   const teks=hapus?"":(document.getElementById("pesanOwner").value||"").trim();
