@@ -1,0 +1,4 @@
+# Aplikasi kasir dipakai lewat GitHub Pages (umarizzuddin.github.io/susumbg).
+# Build Netlify dimatikan supaya tiap update tidak makan 15 kredit.
+[build]
+  ignore = "exit 0"
