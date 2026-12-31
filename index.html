@@ -696,6 +696,7 @@ function viewDashboard(){
   <div class="card"><b style="font-size:14px">Topping paling laku</b>
     ${terlarisTop.length?terlarisTop.map((t,i)=>{const cfg=TOPPING.find(y=>y.nama===t[0]);const untung=cfg?(cfg.harga-(cfg.modal||0))*t[1]:0;return `<div class="baris"><span>${i+1}. ${t[0]}</span><b>${t[1]}x</b></div>`;}).join(""):`<div class="kosong">Belum ada topping terpakai</div>`}
   </div>
+  ${htmlToppingJarang()}
   ${(tipis.length||habis.length)?`<div class="alert"><b>\u26A0\uFE0F Peringatan stok</b><br>${habis.map(p=>p.nama+" (habis)").concat(tipis.map(p=>p.nama+" (sisa "+stokOf(p)+")")).join(", ")}</div>`:""}`;
 }
 const stat=(l,v)=>`<div class="b"><div class="l">${l}</div><div class="v">${v}</div></div>`;
@@ -1249,7 +1250,6 @@ function viewLaporan(){
   ${riwStatus?`<div class="card" style="margin-top:0;background:#fffbeb;font-size:13px">\u23F3 ${riwStatus}</div>`:""}
   <div class="stat">${stat("Pemasukan",rp(pemasukan))}${stat("Modal (HPP)",rp(pemasukan-laba))}${stat("Laba kotor",rp(laba))}${stat("Transaksi",f.length)}</div>
   ${htmlBanding(rentang)}
-  ${htmlToppingSemua(rentang)}
   ${htmlTombolMingguan()}
   ${htmlKontrol(rentang)}
   <div class="card"><b style="font-size:14px">Ringkasan laba bersih</b>
@@ -1508,7 +1508,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.2";
+const APP_VERSI="4.3";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2075,6 +2075,16 @@ function htmlStatTambahan(){
   return `<div class="stat" style="margin-top:10px">
     ${stat("Jam sepi",rs.sepi==null?"-":jj(rs.sepi))}${stat("Rata-rata/transaksi (hari ini)",rp(avg))}
     ${stat("Porsi online (bln ini)",tot?Math.round(on/tot*100)+"%":"-")}${stat("Transaksi bln ini",bln.length)}
+  </div>`;
+}
+function htmlToppingJarang(){
+  const batas=new Date();batas.setDate(batas.getDate()-29);batas.setHours(0,0,0,0);
+  const n={};TOPPING.forEach(t=>n[t.nama]=0);
+  trxSah().filter(t=>!t.gratis&&new Date(t.waktu)>=batas).forEach(t=>t.items.forEach(it=>(it.toppings||[]).forEach(tp=>{if(tp in n)n[tp]+=it.qty;})));
+  const list=Object.entries(n).sort((a,b)=>a[1]-b[1]).slice(0,5);
+  return `<div class="card"><b style="font-size:14px">Topping jarang dibeli</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 4px">30 hari terakhir. Kandidat dikurangi dari menu.</div>
+    ${list.length?list.map((t,i)=>`<div class="baris"><span>${i+1}. ${esc(t[0])}</span><b style="color:${t[1]?'#b45309':'#ef4444'}">${t[1]?t[1]+"x dibeli":"belum pernah"}</b></div>`).join(""):`<div class="kosong">Belum ada topping</div>`}
   </div>`;
 }
 function htmlJarangLaku(){
