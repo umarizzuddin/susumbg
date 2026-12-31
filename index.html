@@ -1249,6 +1249,7 @@ function viewLaporan(){
   ${riwStatus?`<div class="card" style="margin-top:0;background:#fffbeb;font-size:13px">\u23F3 ${riwStatus}</div>`:""}
   <div class="stat">${stat("Pemasukan",rp(pemasukan))}${stat("Modal (HPP)",rp(pemasukan-laba))}${stat("Laba kotor",rp(laba))}${stat("Transaksi",f.length)}</div>
   ${htmlBanding(rentang)}
+  ${htmlToppingSemua(rentang)}
   ${htmlTombolMingguan()}
   ${htmlKontrol(rentang)}
   <div class="card"><b style="font-size:14px">Ringkasan laba bersih</b>
@@ -1507,7 +1508,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.1";
+const APP_VERSI="4.2";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2270,6 +2271,43 @@ function htmlRekapAbsen(rentang){
   </div>`;
 }
 
+/* v4.2: Topping paling (tidak) laku di SEMUA cabang — Laporan Cabang 1 */
+let topSemua={kunci:"",data:null,lagi:false,err:""};
+async function muatToppingSemua(kunci,rentang){
+  if(topSemua.lagi||!db)return;
+  topSemua={kunci,data:null,lagi:true,err:""};render();
+  try{
+    const s=rentang.start.toISOString(),e=(rentang.end||new Date()).toISOString();
+    const per={};TOPPING.forEach(t=>per[t.nama]={nama:t.nama,harga:t.harga||0,total:0,cab:{}});
+    let cupTot=0;
+    for(const kd of Object.keys(CABANG)){
+      const trx=await ambilRekap(kd,"transaksi",{fields:["id","waktu","items","batal","gratis"],dari:s,sampai:e});
+      trx.filter(t=>!t.batal&&!t.gratis).forEach(t=>(t.items||[]).forEach(it=>{const q=Number(it.qty)||0;cupTot+=q;
+        (it.toppings||[]).forEach(tp=>{if(!per[tp])per[tp]={nama:tp,harga:0,total:0,cab:{},lama:true};per[tp].total+=q;per[tp].cab[kd]=(per[tp].cab[kd]||0)+q;});}));
+    }
+    if(topSemua.kunci===kunci)topSemua.data={list:Object.values(per).sort((a,b)=>a.total-b.total),cupTot,hari:daftarTgl(rentang).length};
+  }catch(err){console.error("topping semua",err);topSemua.err=err.message||String(err);}
+  topSemua.lagi=false;render();
+}
+function htmlToppingSemua(rentang){
+  if(CB!=="c1")return "";
+  const kunci=rentang.start.toISOString()+"|"+(rentang.end?rentang.end.toISOString():tglStr(new Date()));
+  window.__rentangTop=rentang;
+  const d=topSemua.data,siap=d&&topSemua.kunci===kunci;
+  const head=`<div class="card" style="border:1px solid #fde68a"><b style="font-size:14px">\u{1F9CB} Topping paling tidak laku \u2014 semua cabang</b>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Diurutkan dari yang paling jarang dipesan. Gratis & batal tidak dihitung.</div>`;
+  if(!siap)return head+(topSemua.lagi?`<div class="kosong">\u23F3 Menghitung topping semua cabang\u2026</div>`:
+    `${topSemua.err?`<div style="color:#ef4444;font-size:12px;margin-bottom:6px">Gagal: ${esc(topSemua.err)}</div>`:""}<button class="btn btn-b" onclick="muatToppingSemua('${kunci}',window.__rentangTop)">\u{1F4CA} Hitung topping semua cabang</button>`)+`</div>`;
+  const maks=Math.max(1,...d.list.map(x=>x.total));
+  return head+`<div style="font-size:12px;color:#64748b;margin-bottom:6px">${d.cupTot} cup terjual dalam ${d.hari} hari</div>`+
+    d.list.map((x,i)=>{const pct=d.cupTot?(x.total/d.cupTot*100):0,perHari=x.total/Math.max(1,d.hari);
+      const warna=i<3?"#ef4444":"#16a34a";
+      return `<div style="border-top:1px solid #f1f5f9;padding:7px 0">
+        <div class="baris" style="padding:0;font-size:13px"><span>${i<3?"\u26A0\uFE0F ":""}<b>${esc(x.nama)}</b>${x.lama?` <span style="font-size:10px;color:#94a3b8">(sudah tidak di menu)</span>`:""}</span><b style="color:${warna}">${x.total}x</b></div>
+        <div style="height:6px;background:#f1f5f9;border-radius:6px;margin:4px 0"><div style="height:100%;width:${x.total/maks*100}%;background:${warna};border-radius:6px"></div></div>
+        <div style="font-size:11px;color:#64748b">${pct.toFixed(1)}% dari cup \u00B7 \u00B1${perHari.toFixed(1)}/hari \u00B7 ${Object.keys(CABANG).map(k=>namaCbPendek(k)+": "+(x.cab[k]||0)).join(" \u00B7 ")}</div></div>`;}).join("")+
+    `<button class="btn btn-g" style="margin-top:8px" onclick="topSemua.kunci='';render()">\u{1F504} Hitung ulang</button></div>`;
+}
 /* ===== v3.7: Rekap absen SEMUA cabang (Laporan Cabang 1) — buat hitung gaji ===== */
 let rekapSemua={kunci:"",data:null,lagi:false,err:""};
 const menitFlag=(f,kw)=>{const m=String(f).match(new RegExp("^"+kw+"\\s+(\\d+)"));return m?Number(m[1]):0;};
