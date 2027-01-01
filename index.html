@@ -235,10 +235,10 @@ function mulaiSync(){
     if(["keluar","laporan"].includes(halaman))renderNanti();
   },e=>syncGagal("pengeluaran",e)));
   unsubs.push(ref("absen").where("waktu",">=",awalLive(7)).onSnapshot(snap=>{
-    absen=snap.docs.map(d=>d.data()).sort((a,b)=>new Date(b.waktu)-new Date(a.waktu));simpanAbsen();
+    absen=unikGabung(snap.docs.map(d=>d.data()),antriAbsen());simpanAbsen();
     if(halaman==="absen")renderNanti();
   },e=>syncGagal("absen",e)));
-  isiRiwayat();
+  isiRiwayat();setTimeout(kirimAntriAbsen,1500);
   unsubs.push(db.collection("config").doc("app").onSnapshot(doc=>{
     if(!doc.exists)return;
     const d=doc.data();
@@ -360,6 +360,21 @@ let katAktif="Semua", halaman="dashboard";
 function simpanProduk(){saveG("produk",produk);}
 function simpanTrx(){simpanTrxLokal();}
 function simpanKeluar(){simpanKelLokal();}
+/* v4.9: antrian kirim absen — disimpan di HP sampai server konfirmasi */
+function antriAbsen(){try{return JSON.parse(localStorage.getItem("antriAbsen_"+CB)||"[]");}catch(e){return [];}}
+function simpanAntri(a){try{localStorage.setItem("antriAbsen_"+CB,JSON.stringify(a));}catch(e){try{localStorage.setItem("antriAbsen_"+CB,JSON.stringify(a.map(x=>({...x,foto:x.foto&&x.foto.length>60000?"":x.foto}))));}catch(e2){}}}
+let kirimAbsenJalan={};
+function kirimAntriAbsen(){
+  if(!db)return;
+  antriAbsen().forEach(e=>{
+    if(kirimAbsenJalan[e.id])return;kirimAbsenJalan[e.id]=true;
+    ref("absen").doc(String(e.id)).set(e).then(()=>{
+      simpanAntri(antriAbsen().filter(x=>x.id!==e.id));delete kirimAbsenJalan[e.id];
+      if(halaman==="absen")renderNanti();
+    }).catch(err=>{console.error("kirim absen",err);delete kirimAbsenJalan[e.id];});
+  });
+}
+setInterval(kirimAntriAbsen,60000);window.addEventListener("online",()=>setTimeout(kirimAntriAbsen,2000));
 function simpanAbsen(){try{save("absen",absen);}catch(e){
   /* kalau penyimpanan penuh, buang foto absen yang paling lama dari memori HP
      (data di cloud tetap utuh) */
@@ -1331,6 +1346,7 @@ function viewAbsen(){
     <div style="flex:1">
       <b>${a.nama}</b> <span class="tag" style="font-size:10px;${a.status==="part"?"background:#fef3c7;color:#92400e":"background:#dcfce7;color:#166534"}">${a.status==="part"?"Part time":"Full time"}</span>
       <div style="font-size:12px;color:#94a3b8;margin-top:2px">${new Date(a.waktu).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})} \u00B7 ${a.tipe==="opening"?"\u{1F305} Opening":"\u{1F303} Closing"}</div>
+      ${antriAbsen().some(x=>x.id===a.id)?`<div style="font-size:11px;color:#b45309;margin-top:3px;font-weight:700">\u23F3 Belum terkirim ke server \u2014 pastikan internet nyala, jangan tutup aplikasi</div>`:""}
       ${a.hasil?`<div style="font-size:11px;color:#16a34a;margin-top:3px">\u2705 Laporan closing terkirim ke owner</div>`:""}
     </div>
     <button class="ico-btn" style="background:#fee2e2" onclick="hapusAbsen('${a.id}')">\u{1F5D1}\uFE0F</button>
@@ -1361,7 +1377,8 @@ function mulaiAbsen(tipe){
   modal(`<div>
     <b>${tipe==="opening"?"\u{1F305} Absen Opening":"\u{1F303} Absen Closing"}</b>
     <div style="font-size:12px;color:#64748b;margin:4px 0 10px">${CABANG[CB].nama} \u00B7 ${new Date().toLocaleString("id-ID",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
-    <label><span>Nama karyawan</span><input id="aNama" value="${namaTerakhir}" placeholder="Nama lengkap"></label>
+    <label><span>Nama karyawan</span><input id="aNama" value="${namaTerakhir}" placeholder="Nama (pilih dari daftar)" list="daftarNamaAbsen" autocomplete="off"></label>
+    <datalist id="daftarNamaAbsen">${[...new Set(absen.map(a=>namaTampil(a.nama)).filter(n=>n&&n!=="-"))].sort().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
     <div style="margin:2px 0 10px"><span style="font-size:13px;font-weight:600">Status kerja <b style="color:#dc2626">wajib</b></span>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
         ${[["full","\u{1F7E2} Full time"],["part","\u{1F7E1} Part time"]].map(([v,l])=>`<label style="display:flex;align-items:center;gap:6px;margin:0;border:2px solid #e2e8f0;border-radius:10px;padding:9px;font-size:14px"><input type="radio" name="aStatus" value="${v}" style="width:auto" onchange="pilihStatusAbsen()"> ${l}</label>`).join("")}
@@ -1475,7 +1492,7 @@ function jepretAbsen(){
     if(hasil.flags.length)entry.flag=flag.concat(["\u26A0\uFE0F "+hasil.flags.length+" temuan closing"]);
   }
   absen.unshift(entry);simpanAbsen();
-  dbSet("absen",entry.id,entry);
+  simpanAntri(antriAbsen().concat([entry]));kirimAntriAbsen();
   cekJamServer(entry);
   localStorage.setItem("absen_nama_"+CB,nama);
   matikanKamera();tutupModal();bunyi();
@@ -1508,7 +1525,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.8";
+const APP_VERSI="4.9";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
