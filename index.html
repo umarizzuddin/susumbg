@@ -1508,7 +1508,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.4";
+const APP_VERSI="4.6";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2105,7 +2105,7 @@ function htmlCupHarian(f){
   const warna=["#16a34a","#2563eb","#9333ea"];
   const sisa=h=>{const c=absen.find(a=>a.tipe==="closing"&&a.hasil&&a.hasil.cup&&(a.hariKerja||hariBisnis(a.waktu))===h);return c?c.hasil.cup:null;};
   return `<div class="card"><b style="font-size:14px">\u{1F964} Pemakaian cup</b>
-    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Cup yang habis dipakai, dihitung dari ukuran tiap transaksi (gratisan ikut dihitung, transaksi batal tidak).</div>
+    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Cup yang habis dipakai, dihitung dari ukuran tiap transaksi (cup gratis &amp; transaksi batal tidak dihitung).</div>
     <div class="stat" style="padding:0">${uk.map(u=>stat(esc(u.nama)+" ("+u.ket+")",tot[u.nama]+" cup")).join("")}</div>
     <div style="display:flex;gap:12px;font-size:11px;color:#64748b;margin:10px 0 4px">${uk.map((u,i)=>`<span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${warna[i%3]}"></span> ${esc(u.nama)}</span>`).join("")}</div>
     ${hari.length?hari.map(h=>{const s=sisa(h);const jml=uk.reduce((x,u)=>x+(per[h][u.nama]||0),0);return `<div style="border-top:1px solid #f1f5f9;padding:7px 0">
@@ -2457,6 +2457,24 @@ let rekapBulan=(()=>{const d=new Date();if(d.getDate()<=10)d.setMonth(d.getMonth
 function rentangBulan(ym){const [y,m]=ym.split("-").map(Number);const start=new Date(y,m-1,1,0,0,0,0),end=new Date(y,m,0,23,59,59,999);return {start,end};}
 function namaBulan(ym){const [y,m]=ym.split("-").map(Number);return new Date(y,m-1,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"});}
 function muatScript(src){return new Promise((res,rej)=>{if(document.querySelector('script[src="'+src+'"]'))return res();const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Gagal memuat "+src));document.head.appendChild(s);});}
+function gridCabang(c,hariList){
+  const hariIni=tglStr(new Date()),nama={};
+  hariList.forEach(h=>Object.entries(((c.perHari[h]||{}).jam)||{}).forEach(([n,e])=>{(nama[n]=nama[n]||{})[h]=e.st==="part"?"part":"full";}));
+  const rows=Object.keys(nama).sort((a,b)=>a.localeCompare(b)).map(n=>{
+    const o=c.orang[kunciNama(n)]||{op:new Set(),cl:new Set(),hadir:new Set(),telat:0,mntTelat:0,ext:{ckKurang:[]}};
+    const sel=hariList.map(h=>nama[n][h]||"");const kerja=[...o.hadir].filter(h=>hariList.includes(h)).sort();
+    return {nama:n,sel,nF:sel.filter(v=>v==="full").length,nP:sel.filter(v=>v==="part").length,kerja:kerja.length,
+      tOp:kerja.filter(h=>!o.op.has(h)),tCl:kerja.filter(h=>!o.cl.has(h)&&h!==hariIni),telat:o.telat||0,mnt:o.mntTelat||0,ck:(o.ext&&o.ext.ckKurang)||[]};});
+  return {rows};
+}
+function htmlGridCabang(c,hariList){
+  const g=gridCabang(c,hariList);if(!g.rows.length)return `<div class="kosong">Belum ada absen</div>`;
+  const td="border:1px solid #e2e8f0;padding:3px 4px;text-align:center;font-size:10px;white-space:nowrap";
+  return `<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin:6px 0"><table style="border-collapse:collapse;min-width:100%">
+    <tr style="background:#fdba74"><th style="${td};position:sticky;left:0;background:#fdba74">NAMA</th>${hariList.map(h=>`<th style="${td}">${Number(h.slice(8))}</th>`).join("")}<th style="${td};background:#86efac">FULL</th><th style="${td};background:#fde047">PART</th></tr>
+    ${g.rows.map(r=>`<tr><td style="${td};text-align:left;font-weight:700;position:sticky;left:0;background:#fff">${esc(r.nama)}</td>${r.sel.map(v=>`<td style="${td};${v==="full"?"background:#bbf7d0":v==="part"?"background:#fef08a":""}">${v==="full"?"FULL":v==="part"?"PART":""}</td>`).join("")}<td style="${td};background:#86efac;font-weight:700">${r.nF}</td><td style="${td};background:#fde047;font-weight:700">${r.nP}</td></tr>`).join("")}
+  </table></div>`;
+}
 async function unduhPdfRekap(){
   const d=rekapSemua.data;if(!d){alert("Tampilkan rekapnya dulu.");return;}
   const btn=document.getElementById("btnPdfRekap");if(btn){btn.disabled=true;btn.textContent="\u23F3 Membuat PDF\u2026";}
@@ -2496,24 +2514,34 @@ async function unduhPdfRekap(){
       body:gs.map(({o,g})=>[o.nama,[...o.cabang].map(namaCbPendek).join(", "),g.nF+" hari",g.nP+" hari",rpP(g.total)]),
       foot:[["TOTAL","","","",rpP(totG)]],styles:{fontSize:9.5,cellPadding:2.2},headStyles:{fillColor:HIJAU},footStyles:{fillColor:[220,252,231],textColor:20,fontStyle:"bold"},
       columnStyles:{4:{halign:"right",fontStyle:"bold"}}});
-    // ---------- Per cabang per tanggal ----------
+    // ---------- Per cabang: tabel nama x tanggal (FULL/PART) + keterangan ----------
     d.cabang.forEach((c,ci)=>{
-      doc.addPage();doc.setFillColor(...HIJAU);doc.rect(0,0,W,20,"F");
-      doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(15);doc.text((c.nama||"").toUpperCase(),14,10);
-      doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("Absen per tanggal \u2022 "+bln+"  \u2022  "+(ring[ci].masalah?ring[ci].masalah+" hari bermasalah":"semua hari aman"),14,16);
-      const tOp=new Set(c.tanpaOp),tCl=new Set(c.tanpaCl);
-      const rows=d.hariList.map(h=>{const ph=c.perHari[h]||{jam:{}},jam=ph.jam||{};
-        const f=Object.entries(jam).filter(([,e])=>e.st!=="part"),p=Object.entries(jam).filter(([,e])=>e.st==="part");
-        const fmt=([n,e])=>n+" ("+(e.op||"--:--")+" - "+(e.cl||"--:--")+")";
-        const ket=[];if(tOp.has(h))ket.push("Tidak ada opening");if(tCl.has(h))ket.push("Tidak ada closing");
-        Object.entries(jam).forEach(([n,e])=>{if(e.telat)ket.push(n+" telat "+e.telat+" mnt");});
-        return {h,row:[tglP(h),hariNama(h),f.length?f.map(fmt).join("\n"):"-",p.length?p.map(fmt).join("\n"):"-",tOp.has(h)?"TIDAK":"ADA",tCl.has(h)?"TIDAK":"ADA",ket.length?ket.join("; "):"Aman"]};});
-      doc.autoTable({startY:25,head:[["Tgl","Hari","Full time (masuk - pulang)","Part time","Opening","Closing","Keterangan"]],
-        body:rows.map(r=>r.row),styles:{fontSize:8.2,cellPadding:1.8,valign:"middle"},headStyles:{fillColor:HIJAU,fontSize:8.5},
-        columnStyles:{0:{cellWidth:14},1:{cellWidth:12},2:{cellWidth:50},3:{cellWidth:34},4:{cellWidth:16,halign:"center"},5:{cellWidth:16,halign:"center"},6:{cellWidth:"auto"}},
-        didParseCell:x=>{if(x.section!=="body")return;const v=String(x.cell.raw);
-          if(x.column.index===4||x.column.index===5){x.cell.styles.fontStyle="bold";x.cell.styles.textColor=255;x.cell.styles.fillColor=v==="ADA"?HIJAU:MERAH;}
-          if(x.column.index===6){x.cell.styles.textColor=v==="Aman"?HIJAU:(/Tidak ada/.test(v)?MERAH:KUNING);if(v==="Aman")x.cell.styles.fontStyle="bold";}}});
+      doc.addPage("a4","landscape");const WL=297;
+      doc.setFillColor(...HIJAU);doc.rect(0,0,WL,17,"F");
+      doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(14);doc.text("DAFTAR ABSENSI "+(c.nama||"").toUpperCase()+" \u2014 "+bln.toUpperCase(),10,11);
+      const g=gridCabang(c,d.hariList);
+      const head=[["NO","NAMA",...d.hariList.map(h=>String(Number(h.slice(8)))),"FULL","PART"]];
+      const body=g.rows.map((r,i)=>[i+1,r.nama,...r.sel.map(v=>v==="full"?"FULL":v==="part"?"PART":""),r.nF,r.nP]);
+      const nD=d.hariList.length,wD=Math.min(7.2,(WL-20-8-24-24)/nD);
+      const cs={0:{cellWidth:8,halign:"center"},1:{cellWidth:24,fontStyle:"bold"}};for(let i=0;i<nD;i++)cs[i+2]={cellWidth:wD,halign:"center"};
+      cs[nD+2]={cellWidth:12,halign:"center",fontStyle:"bold"};cs[nD+3]={cellWidth:12,halign:"center",fontStyle:"bold"};
+      doc.autoTable({startY:22,margin:{left:10,right:10},head,body,theme:"grid",styles:{fontSize:6.2,cellPadding:{top:2,bottom:2,left:0.5,right:0.5},lineColor:[200,200,200],lineWidth:0.15,textColor:20,valign:"middle"},
+        headStyles:{fillColor:[244,162,97],textColor:20,fontSize:6.5,halign:"center"},columnStyles:cs,
+        didParseCell:x=>{if(x.section==="head"&&x.column.index>=nD+2)x.cell.styles.fillColor=x.column.index===nD+2?[134,239,172]:[253,224,71];
+          if(x.section!=="body")return;const v=x.cell.raw;
+          if(v==="FULL")x.cell.styles.fillColor=[187,247,208];if(v==="PART")x.cell.styles.fillColor=[254,240,138];
+          if(x.column.index===nD+2)x.cell.styles.fillColor=[134,239,172];if(x.column.index===nD+3)x.cell.styles.fillColor=[253,224,71];}});
+      let y2=doc.lastAutoTable.finalY+6;
+      const ring2=[["Opening cabang",c.tanpaOp.length?"TIDAK ADA di "+c.tanpaOp.length+" hari: "+c.tanpaOp.map(tglP).join(", "):"Lengkap semua hari"],
+                   ["Closing cabang",c.tanpaCl.length?"TIDAK ADA di "+c.tanpaCl.length+" hari: "+c.tanpaCl.map(tglP).join(", "):"Lengkap semua hari"]];
+      doc.autoTable({startY:y2,margin:{left:10,right:10},body:ring2,theme:"plain",styles:{fontSize:8.5,cellPadding:1.2},columnStyles:{0:{cellWidth:34,fontStyle:"bold"}},
+        didParseCell:x=>{if(x.column.index===1)x.cell.styles.textColor=/^Lengkap/.test(x.cell.raw)?HIJAU:MERAH;}});
+      doc.autoTable({startY:doc.lastAutoTable.finalY+3,margin:{left:10,right:10},head:[["Nama","Hari kerja","Absen opening","Absen closing","Telat","Checklist tidak lengkap"]],
+        body:g.rows.map(r=>[r.nama,r.kerja+" hari",r.tOp.length?(r.kerja-r.tOp.length)+"/"+r.kerja+" (tidak: "+r.tOp.map(tglP).join(", ")+")":"Lengkap "+r.kerja+"/"+r.kerja,
+          r.tCl.length?(r.kerja-r.tCl.length)+"/"+r.kerja+" (tidak: "+r.tCl.map(tglP).join(", ")+")":"Lengkap "+r.kerja+"/"+r.kerja,
+          r.telat?r.telat+"x, total "+r.mnt+" menit":"Tidak pernah",r.ck.length?r.ck.length+" hari: "+r.ck.map(k=>tglP(k.h)+" ("+k.kurang.join(", ")+")").join("; "):"Lengkap semua"]),
+        styles:{fontSize:7.5,cellPadding:1.5},headStyles:{fillColor:HIJAU},columnStyles:{0:{cellWidth:24,fontStyle:"bold"},1:{cellWidth:18},2:{cellWidth:42},3:{cellWidth:42},4:{cellWidth:30},5:{cellWidth:"auto"}},
+        didParseCell:x=>{if(x.section!=="body"||x.column.index<2)return;const v=String(x.cell.raw);x.cell.styles.textColor=/^(Lengkap|Tidak pernah)/.test(v)?HIJAU:(x.column.index===5||x.column.index===4?KUNING:MERAH);}});
     });
     const n=doc.getNumberOfPages();
     for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(...ABU);doc.text("Susu Rakyat \u2022 dibuat "+new Date().toLocaleString("id-ID")+" \u2022 hal "+i+"/"+n,14,290);}
@@ -2533,40 +2561,28 @@ function htmlRekapSemua(rentangLap){
     `${rekapSemua.err?`<div style="color:#ef4444;font-size:12px;margin-bottom:6px">Gagal: ${esc(rekapSemua.err)}</div>`:""}<button class="btn btn-b" onclick="muatRekapSemua('${kunci}',window.__rentangRekap)">\u{1F4E5} Tampilkan rekap ${esc(namaBulan(rekapBulan))}</button>`)+`</div>`;
   const fmt=a=>a.length?a.map(tglPendek).join(", "):"-";
   return head+`<button id="btnPdfRekap" class="btn btn-h" style="margin-bottom:10px;font-size:15px" onclick="unduhPdfRekap()">\u{1F4C4} Unduh PDF rekap absen & gaji</button>
-    <div style="font-size:12px;font-weight:700;margin:4px 0">\u26D4 Hari tanpa absen per cabang</div>
+    <div style="font-size:12px;font-weight:700;margin:4px 0">\u{1F4C5} Daftar absensi per cabang (geser ke samping)</div>
     ${d.cabang.map(c=>`<div style="font-size:12px;padding:5px 0;border-top:1px solid #f1f5f9"><b>${esc(c.nama)}</b><br>
       <span style="color:${c.tanpaOp.length?'#b91c1c':'#16a34a'}">Tanpa opening (${c.tanpaOp.length}): ${fmt(c.tanpaOp)}</span><br>
       <span style="color:${c.tanpaCl.length?'#b45309':'#16a34a'}">Tanpa closing (${c.tanpaCl.length}): ${fmt(c.tanpaCl)}</span>
-      ${(()=>{const hs=Object.keys(c.perHari).sort();if(!hs.length)return "";const tf=hs.reduce((x,h)=>x+c.perHari[h].ft.size,0),tp=hs.reduce((x,h)=>x+c.perHari[h].pt.size,0);
-        return `<br><span style="color:#475569">\u{1F7E2} Full time ${tf} hari-orang \u00B7 \u{1F7E1} Part time ${tp} hari-orang</span>
-        <details style="margin-top:3px"><summary style="cursor:pointer;color:#2563eb">\u{1F4C5} Lihat per hari</summary>
-        ${hs.map(h=>{const d=c.perHari[h];return `<div style="padding:3px 0;border-top:1px dashed #f1f5f9">${tglPendek(h)}: <b>${d.ft.size} full time</b>${d.ft.size?" ("+[...d.ft].map(esc).join(", ")+")":""}${d.pt.size?` \u00B7 <b style="color:#b45309">${d.pt.size} part time</b> (${[...d.pt].map(esc).join(", ")})`:""}</div>`;}).join("")}</details>`;})()}</div>`).join("")}
+      ${htmlGridCabang(c,d.hariList)}</div>`).join("")}
     ${(()=>{const gs=d.orang.map(gajiOrang),tot=gs.reduce((x,g)=>x+g.total,0),t=tarifGaji();return `<div style="margin:10px 0 4px;background:#ecfdf5;border-radius:10px;padding:9px 11px">
       <div class="baris" style="padding:0"><b style="font-size:14px">\u{1F4B0} Total gaji semua karyawan</b><b style="font-size:15px;color:#16a34a">${rp(tot)}</b></div>
       <div style="font-size:11px;color:#64748b;margin-top:3px">Full time ${rp(t.ft)}/hari \u00B7 Part time ${rp(t.pt)}/hari \u00B7 tanpa potongan telat. Ubah tarif di \u2699\uFE0F Pengaturan Owner (Cabang 1).</div>
       ${d.orang.map((o,i)=>`<div class="baris" style="padding:2px 0;font-size:12px"><span>${esc(o.nama)}</span><b>${rp(gs[i].total)}</b></div>`).join("")}</div>`;})()}
-    <div style="font-size:12px;font-weight:700;margin:10px 0 4px">\u{1F464} Per karyawan (${d.hari} hari)</div>
-    ${d.orang.length?d.orang.map(o=>`<div style="border-top:1px solid #f1f5f9;padding:8px 0">
-      <div class="baris" style="padding:0"><b style="font-size:13px">${esc(o.nama)} <span style="font-weight:400;color:#94a3b8;font-size:11px">${[...o.cabang].map(namaCbPendek).join(", ")}</span></b><b style="color:#16a34a;font-size:13px">${o.hadir.size} hari</b></div>
-      ${(()=>{const g=gajiOrang(o);return `<div style="margin-top:5px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:7px 9px;font-size:12px">
-        \u{1F4B0} <b>Gaji: ${rp(g.total)}</b><br>
-        <span style="color:#475569">\u{1F7E2} Full time ${g.nF} hari \u00D7 ${rp(g.t.ft)} = ${rp(g.gF)}${g.nP?`<br>\u{1F7E1} Part time ${g.nP} hari \u00D7 ${rp(g.t.pt)} = ${rp(g.gP)}`:""}</span>
-        <details style="margin-top:3px"><summary style="cursor:pointer;color:#2563eb">\u{1F4C5} Rincian gaji per hari</summary>
-        ${g.rinci.map(r=>`<div style="padding:2px 0;border-top:1px dashed #dcfce7">${tglPendek(r.h)} \u00B7 ${r.kd.map(namaCbPendek).join("/")} \u00B7 ${r.st} \u00B7 <b>${rp(r.rp)}</b></div>`).join("")}</details></div>`;})()}
-      <div style="font-size:12px;color:#475569;margin-top:3px">Opening ${o.op.size}x \u00B7 Closing ${o.cl.size}x</div>
-      <div style="font-size:12px;margin-top:2px">${o.telat?`<span style="color:#ef4444">\u23F0 Telat ${o.telat}x, total <b>${o.mntTelat} menit</b></span>`:`<span style="color:#16a34a">\u23F0 Tidak pernah telat</span>`}
-        ${o.awal?` \u00B7 <span style="color:#b45309">pulang awal ${o.awal}x (${o.mntAwal} mnt)</span>`:""}${o.lebih?` \u00B7 <span style="color:#2563eb">closing lebih ${o.lebih}x (${o.mntLebih} mnt)</span>`:""}</div>
-      ${o.tanpaCl.length?`<div style="font-size:12px;color:#b45309;margin-top:2px">\u26A0\uFE0F Opening tapi tidak closing: ${o.tanpaCl.map(x=>{const [t,k]=x.split("|");return tglPendek(t)+" ("+namaCbPendek(k)+")";}).join(", ")}</div>`:""}
-      <div style="font-size:11px;color:#94a3b8;margin-top:2px">Masuk: ${fmt([...o.hadir].sort())}</div>
-      ${Object.entries(o.perCab||{}).map(([kd,x])=>`<div style="margin-top:6px;background:#f8fafc;border-radius:8px;padding:7px 9px;font-size:12px;line-height:1.55">
-        <b>\u{1F3EA} ${esc(namaCbPendek(kd))}</b><br>
-        \u{1F381} Input jatah gratis: <b>${x.gratis}x</b> \u00B7 \u274C Batal transaksi: <b style="color:${x.batal?'#ef4444':'inherit'}">${x.batal}x</b> \u00B7 \u{1F9F9} Cek kebersihan: <b>${x.bersih}x</b><br>
-        \u2705 Checklist lengkap: <b>${x.ckLengkap}/${x.ckHari}</b> hari kerja full time
-        ${x.ckKurang.length?`<div style="color:#b45309;margin-top:2px">Tidak lengkap: ${x.ckKurang.map(k=>`${tglPendek(k.h)} (${k.kurang.join(", ")})`).join("; ")}</div>`:""}
-        ${x.laciN?`<div style="color:#ef4444">\u{1F4B5} Uang laci kurang ${x.laciN}x, total ${rp(x.laciRp)} (saat dia closing)</div>`:""}
-        ${x.cupN?`<div style="color:#ef4444">\u{1F964} Cup kurang ${x.cupN}x, total ${x.cupQty} cup (saat dia closing)</div>`:""}
-      </div>`).join("")}
-    </div>`).join(""):`<div class="kosong">Belum ada absen di rentang ini</div>`}
+    <div style="font-size:12px;font-weight:700;margin:10px 0 4px">\u{1F4CB} Keterangan per karyawan</div>
+    ${d.orang.length?d.orang.map(o=>{
+      const kerja=[...o.hadir].sort(),tanpaOp=kerja.filter(h=>!o.op.has(h)),hariIni=tglStr(new Date());
+      const tanpaCl=kerja.filter(h=>!o.cl.has(h)&&h!==hariIni);
+      const ck=Object.entries(o.perCab||{}).flatMap(([kd,x])=>x.ckKurang.map(k=>tglPendek(k.h)+" ("+k.kurang.join(", ")+")"));
+      const ok=(v,t)=>`<span style="color:${v?'#16a34a':'#ef4444'}">${v?"\u2705":"\u26A0\uFE0F"} ${t}</span>`;
+      return `<div style="border-top:1px solid #f1f5f9;padding:8px 0;font-size:12.5px;line-height:1.6">
+      <div class="baris" style="padding:0"><b style="font-size:13.5px">${esc(o.nama)} <span style="font-weight:400;color:#94a3b8;font-size:11px">${[...o.cabang].map(namaCbPendek).join(", ")}</span></b><b style="color:#16a34a">${kerja.length} hari</b></div>
+      ${ok(!tanpaOp.length,"Opening "+(kerja.length-tanpaOp.length)+"/"+kerja.length)}${tanpaOp.length?` <span style="color:#ef4444">(tidak: ${tanpaOp.map(tglPendek).join(", ")})</span>`:""}<br>
+      ${ok(!tanpaCl.length,"Closing "+(kerja.length-tanpaCl.length)+"/"+kerja.length)}${tanpaCl.length?` <span style="color:#ef4444">(tidak: ${tanpaCl.map(tglPendek).join(", ")})</span>`:""}<br>
+      ${ok(!o.telat,o.telat?"Telat "+o.telat+"x, total "+o.mntTelat+" menit":"Tidak pernah telat")}<br>
+      ${ok(!ck.length,ck.length?"Checklist tidak lengkap "+ck.length+" hari":"Checklist lengkap semua")}${ck.length?`<div style="color:#b45309;font-size:11.5px">${ck.join("; ")}</div>`:""}
+    </div>`;}).join(""):`<div class="kosong">Belum ada absen di rentang ini</div>`}
     <button class="btn btn-g" style="margin-top:8px" onclick="unduhRekapSemua()">\u2B07\uFE0F Unduh Excel (CSV) buat hitung gaji</button>
     <button class="btn btn-g" style="margin-top:6px" onclick="rekapSemua.kunci='';render()">\u{1F504} Muat ulang</button></div>`;
 }
