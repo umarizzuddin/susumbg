@@ -1508,7 +1508,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.7";
+const APP_VERSI="4.8";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2329,7 +2329,7 @@ function susunRekapOrang(semua,hariList,j,kd){
     (a.status==="part"?o.pt:o.ft).add(h);
     if(!perHari[h])perHari[h]={ft:new Set(),pt:new Set(),jam:{}};(a.status==="part"?perHari[h].pt:perHari[h].ft).add(nm);
     {const jm=new Date(a.waktu).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}).replace(".",":");
-     const e=perHari[h].jam[nm]=perHari[h].jam[nm]||{st:"part"};if(a.status!=="part")e.st="full";
+     const e=perHari[h].jam[nm]=perHari[h].jam[nm]||{st:""};const rk={"":0,hadir:1,part:2,full:3},sa=a.status==="part"?"part":a.status==="full"?"full":"hadir";if(rk[sa]>rk[e.st])e.st=sa;
      if(a.koreksi)e.kor=true;else if(a.tipe==="opening"){if(!e.op||jm<e.op)e.op=jm;}else if(a.tipe==="closing"){if(!e.cl||jm>e.cl)e.cl=jm;}
      (a.flag||[]).forEach(f=>{const x=menitFlag(f,"Telat");if(x)e.telat=(e.telat||0)+x;});}
     if(/[A-Z]/.test(nm)&&!/[A-Z]/.test(o.nama))o.nama=nm;
@@ -2487,11 +2487,11 @@ function namaBulan(ym){const [y,m]=ym.split("-").map(Number);return new Date(y,m
 function muatScript(src){return new Promise((res,rej)=>{if(document.querySelector('script[src="'+src+'"]'))return res();const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Gagal memuat "+src));document.head.appendChild(s);});}
 function gridCabang(c,hariList){
   const hariIni=tglStr(new Date()),nama={};
-  hariList.forEach(h=>Object.entries(((c.perHari[h]||{}).jam)||{}).forEach(([n,e])=>{(nama[n]=nama[n]||{})[h]=e.st==="part"?"part":"full";}));
+  hariList.forEach(h=>Object.entries(((c.perHari[h]||{}).jam)||{}).forEach(([n,e])=>{(nama[n]=nama[n]||{})[h]=e.st||"hadir";}));
   const rows=Object.keys(nama).sort((a,b)=>a.localeCompare(b)).map(n=>{
     const o=c.orang[kunciNama(n)]||{op:new Set(),cl:new Set(),hadir:new Set(),telat:0,mntTelat:0,ext:{ckKurang:[]}};
     const sel=hariList.map(h=>nama[n][h]||"");const kerja=[...o.hadir].filter(h=>hariList.includes(h)).sort();
-    return {nama:n,sel,nF:sel.filter(v=>v==="full").length,nP:sel.filter(v=>v==="part").length,kerja:kerja.length,
+    return {nama:n,sel,nF:sel.filter(v=>v==="full"||v==="hadir").length,nH:sel.filter(v=>v==="hadir").length,nP:sel.filter(v=>v==="part").length,kerja:kerja.length,
       tOp:kerja.filter(h=>!o.op.has(h)),tCl:kerja.filter(h=>!o.cl.has(h)&&h!==hariIni),telat:o.telat||0,mnt:o.mntTelat||0,ck:(o.ext&&o.ext.ckKurang)||[]};});
   return {rows};
 }
@@ -2501,8 +2501,8 @@ function htmlGridCabang(c,hariList){
   return `<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;margin:6px 0"><table style="border-collapse:collapse;min-width:100%">
     <tr style="background:#fdba74"><th style="${td};position:sticky;left:0;background:#fdba74">NAMA</th>${hariList.map(h=>`<th style="${td}">${Number(h.slice(8))}</th>`).join("")}<th style="${td};background:#86efac">FULL</th><th style="${td};background:#fde047">PART</th></tr>
     ${g.rows.map(r=>`<tr><td style="${td};text-align:left;font-weight:700;position:sticky;left:0;background:#fff">${esc(r.nama)}</td>${r.sel.map((v,i)=>{const h=hariList[i],kk=c.kd+"|"+kunciNama(r.nama)+"|"+h,dk=(rekapSemua.kor||{})[kk];
-      return `<td onclick="koreksiSel('${c.kd}','${esc(r.nama).replace(/'/g,"")}','${h}','${dk==="x"?"x":v}')" style="${td};${v==="full"?"background:#bbf7d0":v==="part"?"background:#fef08a":""};${modeKoreksi?"cursor:pointer;":""}${dk?"outline:2px solid #7c3aed;outline-offset:-2px;":""}">${v==="full"?"FULL":v==="part"?"PART":(modeKoreksi?"\u00B7":"")}</td>`;}).join("")}<td style="${td};background:#86efac;font-weight:700">${r.nF}</td><td style="${td};background:#fde047;font-weight:700">${r.nP}</td></tr>`).join("")}
-  </table></div>`;
+      return `<td onclick="koreksiSel('${c.kd}','${esc(r.nama).replace(/'/g,"")}','${h}','${dk==="x"?"x":v}')" style="${td};${v==="full"?"background:#bbf7d0":v==="part"?"background:#fef08a":v==="hadir"?"background:#dbeafe":""};${modeKoreksi?"cursor:pointer;":""}${dk?"outline:2px solid #7c3aed;outline-offset:-2px;":""}">${v==="full"?"FULL":v==="part"?"PART":v==="hadir"?"HADIR":(modeKoreksi?"\u00B7":"")}</td>`;}).join("")}<td style="${td};background:#86efac;font-weight:700">${r.nF}</td><td style="${td};background:#fde047;font-weight:700">${r.nP}</td></tr>`).join("")}
+  </table></div>${g.rows.some(r=>r.nH)?`<div style="font-size:11px;color:#1d4ed8;margin:-2px 0 6px">HADIR = ada foto absen, tapi status full/part belum dipilih (absen sebelum 30 Des). Dihitung full time.</div>`:""}`;
 }
 async function unduhPdfRekap(){
   const d=rekapSemua.data;if(!d){alert("Tampilkan rekapnya dulu.");return;}
@@ -2550,7 +2550,7 @@ async function unduhPdfRekap(){
       doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(14);doc.text("DAFTAR ABSENSI "+(c.nama||"").toUpperCase()+" \u2014 "+bln.toUpperCase(),10,11);
       const g=gridCabang(c,d.hariList);
       const head=[["NO","NAMA",...d.hariList.map(h=>String(Number(h.slice(8)))),"FULL","PART"]];
-      const body=g.rows.map((r,i)=>[i+1,r.nama,...r.sel.map(v=>v==="full"?"FULL":v==="part"?"PART":""),r.nF,r.nP]);
+      const body=g.rows.map((r,i)=>[i+1,r.nama,...r.sel.map(v=>v==="full"?"FULL":v==="part"?"PART":v==="hadir"?"HADIR":""),r.nF,r.nP]);
       const nD=d.hariList.length,wD=Math.min(7.2,(WL-20-8-24-24)/nD);
       const cs={0:{cellWidth:8,halign:"center"},1:{cellWidth:24,fontStyle:"bold"}};for(let i=0;i<nD;i++)cs[i+2]={cellWidth:wD,halign:"center"};
       cs[nD+2]={cellWidth:12,halign:"center",fontStyle:"bold"};cs[nD+3]={cellWidth:12,halign:"center",fontStyle:"bold"};
@@ -2558,9 +2558,10 @@ async function unduhPdfRekap(){
         headStyles:{fillColor:[244,162,97],textColor:20,fontSize:6.5,halign:"center"},columnStyles:cs,
         didParseCell:x=>{if(x.section==="head"&&x.column.index>=nD+2)x.cell.styles.fillColor=x.column.index===nD+2?[134,239,172]:[253,224,71];
           if(x.section!=="body")return;const v=x.cell.raw;
-          if(v==="FULL")x.cell.styles.fillColor=[187,247,208];if(v==="PART")x.cell.styles.fillColor=[254,240,138];
+          if(v==="FULL")x.cell.styles.fillColor=[187,247,208];if(v==="PART")x.cell.styles.fillColor=[254,240,138];if(v==="HADIR"){x.cell.styles.fillColor=[219,234,254];x.cell.styles.fontSize=4.8;}
           if(x.column.index===nD+2)x.cell.styles.fillColor=[134,239,172];if(x.column.index===nD+3)x.cell.styles.fillColor=[253,224,71];}});
       let y2=doc.lastAutoTable.finalY+6;
+      if(g.rows.some(r=>r.nH)){doc.setFont("helvetica","italic");doc.setFontSize(8);doc.setTextColor(29,78,216);doc.text("HADIR = ada foto absen, tapi status full/part belum dipilih (absen sebelum 30 Des). Dihitung full time di kolom FULL & gaji.",10,y2-1.5);y2+=3;}
       const ring2=[["Opening cabang",c.tanpaOp.length?"TIDAK ADA di "+c.tanpaOp.length+" hari: "+c.tanpaOp.map(tglP).join(", "):"Lengkap semua hari"],
                    ["Closing cabang",c.tanpaCl.length?"TIDAK ADA di "+c.tanpaCl.length+" hari: "+c.tanpaCl.map(tglP).join(", "):"Lengkap semua hari"]];
       doc.autoTable({startY:y2,margin:{left:10,right:10},body:ring2,theme:"plain",styles:{fontSize:8.5,cellPadding:1.2},columnStyles:{0:{cellWidth:34,fontStyle:"bold"}},
@@ -2590,7 +2591,7 @@ function htmlRekapSemua(rentangLap){
     `${rekapSemua.err?`<div style="color:#ef4444;font-size:12px;margin-bottom:6px">Gagal: ${esc(rekapSemua.err)}</div>`:""}<button class="btn btn-b" onclick="muatRekapSemua('${kunci}',window.__rentangRekap)">\u{1F4E5} Tampilkan rekap ${esc(namaBulan(rekapBulan))}</button>`)+`</div>`;
   const fmt=a=>a.length?a.map(tglPendek).join(", "):"-";
   return head+`<button id="btnPdfRekap" class="btn btn-h" style="margin-bottom:8px;font-size:15px" onclick="unduhPdfRekap()">\u{1F4C4} Unduh PDF rekap absen & gaji</button>
-    <button class="btn ${modeKoreksi?"btn-b":"btn-g"}" style="margin-bottom:6px" onclick="modeKoreksi=!modeKoreksi;render()">${modeKoreksi?"\u2705 Selesai koreksi":"\u270F\uFE0F Mode koreksi (tap kotak: FULL \u2192 PART \u2192 kosong)"}</button>
+
     ${modeKoreksi?`<div style="font-size:12px;background:#f5f3ff;border-radius:8px;padding:7px 9px;margin-bottom:8px;color:#5b21b6">Tap kotak di tabel untuk ganti: kosong \u2192 FULL \u2192 PART \u2192 kosong. Kotak yang dikoreksi diberi garis ungu. Tersimpan otomatis, PDF & gaji ikut berubah.</div>`:""}
     <div style="font-size:12px;font-weight:700;margin:4px 0">\u{1F4C5} Daftar absensi per cabang (geser ke samping)</div>
     ${d.cabang.map(c=>`<div style="font-size:12px;padding:5px 0;border-top:1px solid #f1f5f9"><b>${esc(c.nama)}</b><br>
