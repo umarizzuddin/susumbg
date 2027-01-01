@@ -1508,7 +1508,7 @@ function hapusAbsen(id){pakaiPinOwner(()=>{
    Semua kejadian penting dicatat ke cloud (log & alert) dan dikirim ke WA owner.
    Kirim WA pakai CallMeBot (gratis) atau lewat relay Google Apps Script.
    ========================================================================== */
-const APP_VERSI="4.3";
+const APP_VERSI="4.4";
 const METODE_ONLINE=["GoFood","GrabFood","ShopeeFood"];
 const ANTI_DEFAULT={wa:"",grup:"",apikey:"",relay:"",telat:5,telatTutup:30,sepi:90,onlineSepi:180,tolKas:10000,tolCup:2,tolSusu:5,maxKeluar:100000,keluarWajib:"es",radius:150,ml:{},lokasi:{}};
 function cfgAnti(){const a={...ANTI_DEFAULT,...(KONFIG.anti||{})};a.ml=a.ml||{};a.lokasi=a.lokasi||{};return a;}
@@ -2327,7 +2327,11 @@ function susunRekapOrang(semua,hariList,j,kd){
     if(!orang[key])orang[key]={nama:nm,cabang:new Set(),hadir:new Set(),ft:new Set(),pt:new Set(),op:new Set(),cl:new Set(),telat:0,mntTelat:0,awal:0,mntAwal:0,lebih:0,mntLebih:0};
     const o=orang[key],h=hariBisnis(a.waktu,j);
     (a.status==="part"?o.pt:o.ft).add(h);
-    if(!perHari[h])perHari[h]={ft:new Set(),pt:new Set()};(a.status==="part"?perHari[h].pt:perHari[h].ft).add(nm);
+    if(!perHari[h])perHari[h]={ft:new Set(),pt:new Set(),jam:{}};(a.status==="part"?perHari[h].pt:perHari[h].ft).add(nm);
+    {const jm=new Date(a.waktu).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"}).replace(".",":");
+     const e=perHari[h].jam[nm]=perHari[h].jam[nm]||{st:"part"};if(a.status!=="part")e.st="full";
+     if(a.tipe==="opening"){if(!e.op||jm<e.op)e.op=jm;}else{if(!e.cl||jm>e.cl)e.cl=jm;}
+     (a.flag||[]).forEach(f=>{const x=menitFlag(f,"Telat");if(x)e.telat=(e.telat||0)+x;});}
     if(/[A-Z]/.test(nm)&&!/[A-Z]/.test(o.nama))o.nama=nm;
     if(kd)o.cabang.add(kd);o.hadir.add(h);(a.tipe==="opening"?o.op:o.cl).add(h);
     (a.flag||[]).forEach(f=>{let x;
@@ -2435,7 +2439,7 @@ async function muatRekapSemua(kunci,rentang){
       ["telat","mntTelat","awal","mntAwal","lebih","mntLebih"].forEach(k=>x[k]+=o[k]);
       if(!x.perCab)x.perCab={};if(o.ext)x.perCab[h.kd]=o.ext;
       if(/[A-Z]/.test(o.nama)&&!/[A-Z]/.test(x.nama))x.nama=o.nama;}));
-    if(rekapSemua.kunci===kunci)rekapSemua.data={cabang:hasil,orang:Object.values(g).sort((a,b)=>b.hadir.size-a.hadir.size),hari:daftarTgl(rentang).length};
+    if(rekapSemua.kunci===kunci)rekapSemua.data={hariList:daftarTgl(rentang),cabang:hasil,orang:Object.values(g).sort((a,b)=>b.hadir.size-a.hadir.size),hari:daftarTgl(rentang).length};
   }catch(err){console.error("rekap semua",err);rekapSemua.err=err.message||String(err);}
   rekapSemua.lagi=false;render();
 }
@@ -2448,17 +2452,87 @@ function gajiOrang(o){
   return {nF,nP,gF:nF*t.ft,gP:nP*t.pt,total:nF*t.ft+nP*t.pt,rinci,t};
 }
 const namaCbPendek=kd=>(CABANG[kd]?CABANG[kd].nama:kd).replace(/^Cabang\s*/i,"C").replace(/\s*\(.*\)/,"");
-function htmlRekapSemua(rentang){
+/* v4.4: Rekap absen & gaji per BULAN + PDF (per cabang per tanggal) */
+let rekapBulan=(()=>{const d=new Date();if(d.getDate()<=10)d.setMonth(d.getMonth()-1,1);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");})();
+function rentangBulan(ym){const [y,m]=ym.split("-").map(Number);const start=new Date(y,m-1,1,0,0,0,0),end=new Date(y,m,0,23,59,59,999);return {start,end};}
+function namaBulan(ym){const [y,m]=ym.split("-").map(Number);return new Date(y,m-1,1).toLocaleDateString("id-ID",{month:"long",year:"numeric"});}
+function muatScript(src){return new Promise((res,rej)=>{if(document.querySelector('script[src="'+src+'"]'))return res();const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Gagal memuat "+src));document.head.appendChild(s);});}
+async function unduhPdfRekap(){
+  const d=rekapSemua.data;if(!d){alert("Tampilkan rekapnya dulu.");return;}
+  const btn=document.getElementById("btnPdfRekap");if(btn){btn.disabled=true;btn.textContent="\u23F3 Membuat PDF\u2026";}
+  try{
+    await muatScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+    await muatScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
+    const {jsPDF}=window.jspdf,doc=new jsPDF({unit:"mm",format:"a4"});
+    const W=210,HIJAU=[22,163,74],MERAH=[220,38,38],KUNING=[217,119,6],ABU=[100,116,139];
+    const rpP=n=>"Rp"+Math.round(n).toLocaleString("id-ID");
+    const bln=namaBulan(rekapSemua.kunci),t=tarifGaji();
+    const hariNama=h=>new Date(h+"T00:00:00").toLocaleDateString("id-ID",{weekday:"short"});
+    const tglP=h=>{const x=new Date(h+"T00:00:00");return x.getDate()+" "+x.toLocaleDateString("id-ID",{month:"short"});};
+    // ---------- Halaman 1: ringkasan ----------
+    doc.setFillColor(...HIJAU);doc.rect(0,0,W,28,"F");
+    doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(17);doc.text("REKAP ABSEN & GAJI SUSU RAKYAT",14,13);
+    doc.setFont("helvetica","normal");doc.setFontSize(11);doc.text("Periode: "+bln+"  \u2022  Cabang 1\u2013"+d.cabang.length,14,21);
+    doc.setTextColor(30);let y=38;
+    doc.setFont("helvetica","bold");doc.setFontSize(13);doc.text("1. Kelengkapan absen per cabang",14,y);y+=4;
+    const ring=d.cabang.map(c=>{const n=d.hari,okOp=n-c.tanpaOp.length,okCl=(c.hariList||[]).length?(c.hariList.length-c.tanpaCl.length):n-c.tanpaCl.length;
+      const masalah=new Set([...c.tanpaOp,...c.tanpaCl]).size;return {c,okOp,okCl,masalah,aman:n-masalah};});
+    doc.autoTable({startY:y,head:[["Cabang","Opening lengkap","Closing lengkap","Hari aman","Status"]],
+      body:ring.map(r=>[r.c.nama,r.okOp+"/"+d.hari+" hari",r.okCl+"/"+d.hari+" hari",r.aman+"/"+d.hari,r.masalah?r.masalah+" hari bermasalah":"AMAN SEMUA"]),
+      styles:{fontSize:9.5,cellPadding:2.2},headStyles:{fillColor:HIJAU},
+      didParseCell:x=>{if(x.section==="body"&&x.column.index===4){x.cell.styles.fontStyle="bold";x.cell.styles.textColor=ring[x.row.index].masalah?MERAH:HIJAU;}}});
+    y=doc.lastAutoTable.finalY+8;
+    // bagan batang: % hari aman
+    doc.setFont("helvetica","bold");doc.setFontSize(11);doc.text("Bagan: persentase hari absen lengkap",14,y);y+=5;
+    ring.forEach(r=>{const p=d.hari?r.aman/d.hari:0;doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(30);
+      doc.text(r.c.nama.slice(0,26),14,y+4);doc.setFillColor(235,238,242);doc.rect(70,y,110,5.5,"F");
+      doc.setFillColor(...(p>=0.95?HIJAU:p>=0.8?KUNING:MERAH));doc.rect(70,y,110*p,5.5,"F");doc.text(Math.round(p*100)+"%",183,y+4);y+=8.5;});
+    y+=4;
+    // gaji
+    doc.setFont("helvetica","bold");doc.setFontSize(13);doc.setTextColor(30);doc.text("2. Gaji karyawan",14,y);y+=2;
+    doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...ABU);doc.text("Full time "+rpP(t.ft)+"/hari \u2022 Part time "+rpP(t.pt)+"/hari \u2022 tanpa potongan telat",14,y+4);y+=7;
+    const gs=d.orang.map(o=>({o,g:gajiOrang(o)})).sort((a,b)=>b.g.total-a.g.total),totG=gs.reduce((x,v)=>x+v.g.total,0);
+    doc.autoTable({startY:y,head:[["Nama","Cabang","Full time","Part time","Total gaji"]],
+      body:gs.map(({o,g})=>[o.nama,[...o.cabang].map(namaCbPendek).join(", "),g.nF+" hari",g.nP+" hari",rpP(g.total)]),
+      foot:[["TOTAL","","","",rpP(totG)]],styles:{fontSize:9.5,cellPadding:2.2},headStyles:{fillColor:HIJAU},footStyles:{fillColor:[220,252,231],textColor:20,fontStyle:"bold"},
+      columnStyles:{4:{halign:"right",fontStyle:"bold"}}});
+    // ---------- Per cabang per tanggal ----------
+    d.cabang.forEach((c,ci)=>{
+      doc.addPage();doc.setFillColor(...HIJAU);doc.rect(0,0,W,20,"F");
+      doc.setTextColor(255);doc.setFont("helvetica","bold");doc.setFontSize(15);doc.text((c.nama||"").toUpperCase(),14,10);
+      doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("Absen per tanggal \u2022 "+bln+"  \u2022  "+(ring[ci].masalah?ring[ci].masalah+" hari bermasalah":"semua hari aman"),14,16);
+      const tOp=new Set(c.tanpaOp),tCl=new Set(c.tanpaCl);
+      const rows=d.hariList.map(h=>{const ph=c.perHari[h]||{jam:{}},jam=ph.jam||{};
+        const f=Object.entries(jam).filter(([,e])=>e.st!=="part"),p=Object.entries(jam).filter(([,e])=>e.st==="part");
+        const fmt=([n,e])=>n+" ("+(e.op||"--:--")+" - "+(e.cl||"--:--")+")";
+        const ket=[];if(tOp.has(h))ket.push("Tidak ada opening");if(tCl.has(h))ket.push("Tidak ada closing");
+        Object.entries(jam).forEach(([n,e])=>{if(e.telat)ket.push(n+" telat "+e.telat+" mnt");});
+        return {h,row:[tglP(h),hariNama(h),f.length?f.map(fmt).join("\n"):"-",p.length?p.map(fmt).join("\n"):"-",tOp.has(h)?"TIDAK":"ADA",tCl.has(h)?"TIDAK":"ADA",ket.length?ket.join("; "):"Aman"]};});
+      doc.autoTable({startY:25,head:[["Tgl","Hari","Full time (masuk - pulang)","Part time","Opening","Closing","Keterangan"]],
+        body:rows.map(r=>r.row),styles:{fontSize:8.2,cellPadding:1.8,valign:"middle"},headStyles:{fillColor:HIJAU,fontSize:8.5},
+        columnStyles:{0:{cellWidth:14},1:{cellWidth:12},2:{cellWidth:50},3:{cellWidth:34},4:{cellWidth:16,halign:"center"},5:{cellWidth:16,halign:"center"},6:{cellWidth:"auto"}},
+        didParseCell:x=>{if(x.section!=="body")return;const v=String(x.cell.raw);
+          if(x.column.index===4||x.column.index===5){x.cell.styles.fontStyle="bold";x.cell.styles.textColor=255;x.cell.styles.fillColor=v==="ADA"?HIJAU:MERAH;}
+          if(x.column.index===6){x.cell.styles.textColor=v==="Aman"?HIJAU:(/Tidak ada/.test(v)?MERAH:KUNING);if(v==="Aman")x.cell.styles.fontStyle="bold";}}});
+    });
+    const n=doc.getNumberOfPages();
+    for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(...ABU);doc.text("Susu Rakyat \u2022 dibuat "+new Date().toLocaleString("id-ID")+" \u2022 hal "+i+"/"+n,14,290);}
+    doc.save("rekap-absen-gaji-"+rekapSemua.kunci+".pdf");
+  }catch(e){console.error(e);alert("Gagal membuat PDF: "+e.message+"\nPastikan internet nyala, lalu coba lagi.");}
+  if(btn){btn.disabled=false;btn.textContent="\u{1F4C4} Unduh PDF rekap absen & gaji";}
+}
+function htmlRekapSemua(rentangLap){
   if(CB!=="c1")return "";
-  const kunci=rentang.start.toISOString()+"|"+(rentang.end?rentang.end.toISOString():tglStr(new Date()));
+  const kunci=rekapBulan,rentang=rentangBulan(rekapBulan);
   const siap=rekapSemua.data&&rekapSemua.kunci===kunci,d=rekapSemua.data;
   window.__rentangRekap=rentang;
-  const head=`<div class="card" style="border:1px solid #c7d2fe"><b style="font-size:14px">\u{1F465} Rekap absen SEMUA cabang (buat gaji)</b>
-    <div style="font-size:12px;color:#94a3b8;margin:2px 0 8px">Rentang sama dengan laporan di atas (pilih "Bulan ini" atau tanggal 1\u201330). Diambil saat tombol ditekan.</div>`;
+  const head=`<div class="card" style="border:2px solid #16a34a"><b style="font-size:15px">\u{1F465} Rekap absen & gaji SEMUA cabang</b>
+    <div style="font-size:12px;color:#64748b;margin:4px 0 6px">Pilih bulan gajian, lalu unduh PDF-nya (per cabang, per tanggal: siapa masuk, opening & closing lengkap atau tidak).</div>
+    <label style="margin:0 0 8px"><span>Bulan</span><input type="month" value="${rekapBulan}" onchange="if(this.value){rekapBulan=this.value;render();}"></label>`;
   if(!siap)return head+(rekapSemua.lagi?`<div class="kosong">\u23F3 Mengambil absen cabang 1\u2013${Object.keys(CABANG).length}\u2026</div>`:
-    `${rekapSemua.err?`<div style="color:#ef4444;font-size:12px;margin-bottom:6px">Gagal: ${esc(rekapSemua.err)}</div>`:""}<button class="btn btn-b" onclick="muatRekapSemua('${kunci}',window.__rentangRekap)">\u{1F4E5} Tampilkan rekap semua cabang</button>`)+`</div>`;
+    `${rekapSemua.err?`<div style="color:#ef4444;font-size:12px;margin-bottom:6px">Gagal: ${esc(rekapSemua.err)}</div>`:""}<button class="btn btn-b" onclick="muatRekapSemua('${kunci}',window.__rentangRekap)">\u{1F4E5} Tampilkan rekap ${esc(namaBulan(rekapBulan))}</button>`)+`</div>`;
   const fmt=a=>a.length?a.map(tglPendek).join(", "):"-";
-  return head+`
+  return head+`<button id="btnPdfRekap" class="btn btn-h" style="margin-bottom:10px;font-size:15px" onclick="unduhPdfRekap()">\u{1F4C4} Unduh PDF rekap absen & gaji</button>
     <div style="font-size:12px;font-weight:700;margin:4px 0">\u26D4 Hari tanpa absen per cabang</div>
     ${d.cabang.map(c=>`<div style="font-size:12px;padding:5px 0;border-top:1px solid #f1f5f9"><b>${esc(c.nama)}</b><br>
       <span style="color:${c.tanpaOp.length?'#b91c1c':'#16a34a'}">Tanpa opening (${c.tanpaOp.length}): ${fmt(c.tanpaOp)}</span><br>
